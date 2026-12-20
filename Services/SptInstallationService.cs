@@ -2,14 +2,12 @@ using CheckMods.Models;
 using CheckMods.Services.Interfaces;
 using CheckMods.Utils;
 using Microsoft.Extensions.Logging;
-using SPTarkov.DI.Annotations;
 
 namespace CheckMods.Services;
 
 /// <summary>
 /// Service responsible for SPT installation validation.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class SptInstallationService(
     IForgeApiService forgeApiService,
     IModScannerService scannerService,
@@ -25,10 +23,9 @@ public sealed class SptInstallationService(
     {
         logger.LogDebug("Validating SPT installation at: {SptPath}", sptPath);
 
-        var coreDllPath = Path.Combine(sptPath, "SPT", "SPTarkov.Server.Core.dll");
-        if (!File.Exists(coreDllPath))
+        if (SptPaths.FindServerDirectory(sptPath) is null)
         {
-            logger.LogError("SPT core DLL not found: {CoreDllPath}", coreDllPath);
+            logger.LogError("SPT core DLL not found under: {SptPath}", sptPath);
             reporter.Error(
                 "Error: Could not find SPT installation. Run this file in your root SPT directory, or provide the SPT path as an argument."
             );

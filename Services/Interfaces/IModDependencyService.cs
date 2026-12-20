@@ -12,12 +12,14 @@ public interface IModDependencyService
     /// </summary>
     /// <param name="mods">The mods to analyze dependencies for.</param>
     /// <param name="installedModGuids">Set of GUIDs for mods that are currently installed.</param>
+    /// <param name="sptVersion">The installed SPT version that dependency versions are resolved against.</param>
     /// <param name="progressCallback">Optional callback for progress updates (current, total).</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>Dependency analysis result containing tree structure and any issues.</returns>
     Task<DependencyAnalysisResult> AnalyzeDependenciesAsync(
         IEnumerable<Mod> mods,
         HashSet<string> installedModGuids,
+        SemanticVersioning.Version sptVersion,
         Action<int, int>? progressCallback = null,
         CancellationToken cancellationToken = default
     );

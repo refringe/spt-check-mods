@@ -42,7 +42,7 @@ public sealed class ModUpdateMethodsTests
         int id = 2471,
         string name = "Cool Mod",
         ModAuthor? owner = null,
-        string? detailUrl = "https://forge.sp-tarkov.com/mod/2471/cool-mod",
+        string? detailUrl = "https://sp-mod.com/mod/2471/cool-mod",
         List<SourceCodeLink>? sourceLinks = null,
         List<ModVersion>? versions = null
     )
@@ -92,7 +92,7 @@ public sealed class ModUpdateMethodsTests
         Assert.Equal("Cool Mod", mod.ApiName);
         Assert.Equal("ForgeAuthor", mod.ApiAuthor?.Name);
         Assert.Equal("cool-mod", mod.ApiSlug);
-        Assert.Equal("https://forge.sp-tarkov.com/mod/2471/cool-mod", mod.ApiUrl);
+        Assert.Equal("https://sp-mod.com/mod/2471/cool-mod", mod.ApiUrl);
         Assert.Equal("https://github.com/author/coolmod", mod.ApiSourceCodeUrl);
         Assert.Equal(2, mod.ApiVersions?.Count);
         Assert.Equal(ModStatus.Verified, mod.Status);
@@ -135,14 +135,14 @@ public sealed class ModUpdateMethodsTests
         var mod = NewMod();
         var update = new SafeToUpdateMod(
             CurrentVersion: UpdateVersion("1.0.0"),
-            RecommendedVersion: UpdateVersion("1.1.0", "https://forge.sp-tarkov.com/mod/download/2471/cool-mod/1.1.0"),
+            RecommendedVersion: UpdateVersion("1.1.0", "https://sp-mod.com/mod/download/2471/cool-mod/1.1.0"),
             UpdateReason: "newer_version_available"
         );
 
         mod.UpdateFromSafeToUpdate(update);
 
         Assert.Equal("1.1.0", mod.LatestVersion);
-        Assert.Equal("https://forge.sp-tarkov.com/mod/download/2471/cool-mod/1.1.0", mod.DownloadLink);
+        Assert.Equal("https://sp-mod.com/mod/download/2471/cool-mod/1.1.0", mod.DownloadLink);
         Assert.Equal(UpdateStatus.UpdateAvailable, mod.UpdateStatus);
     }
 

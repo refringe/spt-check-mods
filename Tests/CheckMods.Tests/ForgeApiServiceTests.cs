@@ -135,6 +135,58 @@ public sealed class ForgeApiServiceTests
         Assert.True(result.IsT1); // NotFound
     }
 
+    [Fact]
+    public async Task Dependencies_request_carries_the_spt_version()
+    {
+        string? query = null;
+        var service = CreateService(request =>
+        {
+            query = Uri.UnescapeDataString(request.RequestUri!.Query);
+            return Ok("{\"success\":true,\"data\":{\"5:1.0.0\":[]}}");
+        });
+
+        await service.GetModDependenciesAsync([("5", "1.0.0")], SptVersion);
+
+        Assert.Contains("mods=5:1.0.0", query);
+        Assert.Contains("spt_version=3.0.0", query);
+    }
+
+    [Fact]
+    public async Task Dependencies_are_read_from_the_entry_keyed_by_the_queried_pair()
+    {
+        const string json =
+            "{\"success\":true,\"data\":{\"5:1.0.0\":[{\"id\":9,\"guid\":\"com.author.dep\",\"name\":\"Dep\","
+            + "\"slug\":\"dep\",\"latest_compatible_version\":{\"id\":42,\"version\":\"2.1.0\"},\"conflict\":false,"
+            + "\"dependencies\":[]}]}}";
+        var service = CreateService(_ => Ok(json));
+
+        var result = await service.GetModDependenciesAsync([("5", "1.0.0")], SptVersion);
+
+        var dependency = Assert.Single(result.AsT0);
+        Assert.Equal("com.author.dep", dependency.Guid);
+        Assert.Equal("2.1.0", dependency.LatestCompatibleVersion?.Version);
+    }
+
+    [Fact]
+    public async Task Dependencies_of_a_mod_without_any_are_an_empty_list()
+    {
+        var service = CreateService(_ => Ok("{\"success\":true,\"data\":{\"5:1.0.0\":[]}}"));
+
+        var result = await service.GetModDependenciesAsync([("5", "1.0.0")], SptVersion);
+
+        Assert.Empty(result.AsT0);
+    }
+
+    [Fact]
+    public async Task Dependencies_are_not_found_when_the_queried_pair_is_omitted()
+    {
+        var service = CreateService(_ => Ok("{\"success\":true,\"data\":{}}"));
+
+        var result = await service.GetModDependenciesAsync([("5", "9.9.9")], SptVersion);
+
+        Assert.True(result.IsT1); // NotFound
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(

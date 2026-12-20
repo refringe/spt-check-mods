@@ -2,5 +2,8 @@
     <Folder Name="/Tests/">
         <Project Path="Tests/CheckMods.Tests/CheckMods.Tests.csproj" />
     </Folder>
+    <Folder Name="/Tools/">
+        <Project Path="Tools/IgnoreListBot/IgnoreListBot.csproj" />
+    </Folder>
     <Project Path="CheckMods.csproj" />
 </Solution>

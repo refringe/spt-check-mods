@@ -4,14 +4,12 @@ using CheckMods.Services.Interfaces;
 using CheckMods.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using SPTarkov.DI.Annotations;
 
 namespace CheckMods.Services;
 
 /// <summary>
 /// Checks whether a newer version of Check Mods is available on the Forge, using the Forge API's mod updates endpoint.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class UpdateCheckService(
     IForgeApiService forgeApiService,
     IOptions<UpdateCheckOptions> options,

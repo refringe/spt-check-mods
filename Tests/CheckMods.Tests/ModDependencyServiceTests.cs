@@ -12,6 +12,8 @@ namespace CheckMods.Tests;
 /// </summary>
 public sealed class ModDependencyServiceTests
 {
+    private static readonly SemanticVersioning.Version SptVersion = new("3.0.0");
+
     private static ModDependencyService CreateService(FakeForgeApiService api)
     {
         return new ModDependencyService(api, NullLogger<ModDependencyService>.Instance);
@@ -91,7 +93,7 @@ public sealed class ModDependencyServiceTests
         var api = new FakeForgeApiService();
         var mod = UnmatchedMod("com.x.mod", "Mod");
 
-        var result = await CreateService(api).AnalyzeDependenciesAsync([mod], []);
+        var result = await CreateService(api).AnalyzeDependenciesAsync([mod], [], SptVersion);
 
         var root = Assert.Single(result.RootMods);
         Assert.Same(mod, root.Mod);
@@ -112,7 +114,7 @@ public sealed class ModDependencyServiceTests
         };
 
         var result = await CreateService(api)
-            .AnalyzeDependenciesAsync([MatchedMod("com.author.main", "Main", 100)], []);
+            .AnalyzeDependenciesAsync([MatchedMod("com.author.main", "Main", 100)], [], SptVersion);
 
         var missing = Assert.Single(result.MissingDependencies);
         Assert.Equal("com.author.dep", missing.Guid);
@@ -131,7 +133,7 @@ public sealed class ModDependencyServiceTests
                 id == "100" ? new List<ModDependency> { Dep("com.author.dep", id: 200) } : new List<ModDependency>(),
         };
 
-        var result = await CreateService(api).AnalyzeDependenciesAsync([main, depMod], []);
+        var result = await CreateService(api).AnalyzeDependenciesAsync([main, depMod], [], SptVersion);
 
         Assert.Empty(result.MissingDependencies);
     }
@@ -145,7 +147,7 @@ public sealed class ModDependencyServiceTests
         };
 
         var result = await CreateService(api)
-            .AnalyzeDependenciesAsync([MatchedMod("com.author.main", "Main", 100)], ["com.author.dep"]);
+            .AnalyzeDependenciesAsync([MatchedMod("com.author.main", "Main", 100)], ["com.author.dep"], SptVersion);
 
         Assert.Empty(result.MissingDependencies);
     }
@@ -162,7 +164,7 @@ public sealed class ModDependencyServiceTests
         };
 
         var result = await CreateService(api)
-            .AnalyzeDependenciesAsync([MatchedMod("com.author.main", "Main", 100)], []);
+            .AnalyzeDependenciesAsync([MatchedMod("com.author.main", "Main", 100)], [], SptVersion);
 
         var conflict = Assert.Single(result.Conflicts);
         Assert.Equal("com.author.conf", conflict.ModGuid);
@@ -178,7 +180,8 @@ public sealed class ModDependencyServiceTests
         var a = Dep("com.a", "A", nested: [b]);
         var api = new FakeForgeApiService { OnGetModDependencies = _ => new List<ModDependency> { a } };
 
-        var result = await CreateService(api).AnalyzeDependenciesAsync([MatchedMod("com.main", "Main", 100)], []);
+        var result = await CreateService(api)
+            .AnalyzeDependenciesAsync([MatchedMod("com.main", "Main", 100)], [], SptVersion);
 
         var root = Assert.Single(result.RootMods);
         var nodeA = Assert.Single(root.Children);
@@ -198,7 +201,7 @@ public sealed class ModDependencyServiceTests
         var api = new FakeForgeApiService { OnGetModDependencies = _ => new List<ModDependency>() };
 
         await CreateService(api)
-            .AnalyzeDependenciesAsync([m1, m2], [], (fetched, total) => calls.Add((fetched, total)));
+            .AnalyzeDependenciesAsync([m1, m2], [], SptVersion, (fetched, total) => calls.Add((fetched, total)));
 
         Assert.Equal((1, 1), Assert.Single(calls));
     }
@@ -208,7 +211,8 @@ public sealed class ModDependencyServiceTests
     {
         var api = new FakeForgeApiService { OnGetModDependencies = _ => new ApiError("boom") };
 
-        var result = await CreateService(api).AnalyzeDependenciesAsync([MatchedMod("com.main", "Main", 100)], []);
+        var result = await CreateService(api)
+            .AnalyzeDependenciesAsync([MatchedMod("com.main", "Main", 100)], [], SptVersion);
 
         var root = Assert.Single(result.RootMods);
         Assert.Empty(root.Children);
@@ -232,7 +236,7 @@ public sealed class ModDependencyServiceTests
                 },
         };
 
-        await CreateService(api).AnalyzeDependenciesAsync([main], []);
+        await CreateService(api).AnalyzeDependenciesAsync([main], [], SptVersion);
 
         var delta = main.UpdateDependencyChanges;
         Assert.NotNull(delta);
@@ -259,7 +263,7 @@ public sealed class ModDependencyServiceTests
                 },
         };
 
-        await CreateService(api).AnalyzeDependenciesAsync([main, dep], []);
+        await CreateService(api).AnalyzeDependenciesAsync([main, dep], [], SptVersion);
 
         var added = Assert.Single(main.UpdateDependencyChanges!.Added);
         Assert.Equal(DependencyInstallState.InstalledOk, added.InstallState);
@@ -281,7 +285,7 @@ public sealed class ModDependencyServiceTests
                 },
         };
 
-        await CreateService(api).AnalyzeDependenciesAsync([main, dep], []);
+        await CreateService(api).AnalyzeDependenciesAsync([main, dep], [], SptVersion);
 
         var added = Assert.Single(main.UpdateDependencyChanges!.Added);
         Assert.Equal(DependencyInstallState.InstalledOutdated, added.InstallState);
@@ -307,7 +311,7 @@ public sealed class ModDependencyServiceTests
                 },
         };
 
-        await CreateService(api).AnalyzeDependenciesAsync([main], []);
+        await CreateService(api).AnalyzeDependenciesAsync([main], [], SptVersion);
 
         var added = main.UpdateDependencyChanges!.Added;
         Assert.Equal(2, added.Count);
@@ -329,7 +333,7 @@ public sealed class ModDependencyServiceTests
                 },
         };
 
-        await CreateService(api).AnalyzeDependenciesAsync([main], []);
+        await CreateService(api).AnalyzeDependenciesAsync([main], [], SptVersion);
 
         var removed = Assert.Single(main.UpdateDependencyChanges!.Removed);
         Assert.Equal("com.old", removed.Guid);
@@ -342,7 +346,7 @@ public sealed class ModDependencyServiceTests
         var main = MatchedMod("com.author.main", "Main", 100);
         var api = new FakeForgeApiService { OnGetModDependencies = _ => new List<ModDependency>() };
 
-        await CreateService(api).AnalyzeDependenciesAsync([main], []);
+        await CreateService(api).AnalyzeDependenciesAsync([main], [], SptVersion);
 
         Assert.Null(main.UpdateDependencyChanges);
     }
@@ -367,7 +371,7 @@ public sealed class ModDependencyServiceTests
                 },
         };
 
-        var result = await CreateService(api).AnalyzeDependenciesAsync([main], []);
+        var result = await CreateService(api).AnalyzeDependenciesAsync([main], [], SptVersion);
 
         Assert.Null(main.UpdateDependencyChanges);
         Assert.Single(result.MissingDependencies);
@@ -390,7 +394,7 @@ public sealed class ModDependencyServiceTests
                 },
         };
 
-        await CreateService(api).AnalyzeDependenciesAsync([main], []);
+        await CreateService(api).AnalyzeDependenciesAsync([main], [], SptVersion);
 
         var added = Assert.Single(main.UpdateDependencyChanges!.Added);
         Assert.True(added.Conflict);

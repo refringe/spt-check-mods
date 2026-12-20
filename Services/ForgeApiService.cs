@@ -16,9 +16,6 @@ namespace CheckMods.Services;
 /// Service for interacting with the Forge API with rate limiting. Handles mod searching, version validation, and data
 /// retrieval.
 /// </summary>
-/// <remarks>
-/// Registered manually in ServiceCollectionExtensions via AddHttpClient, not via [Injectable].
-/// </remarks>
 public sealed partial class ForgeApiService(
     HttpClient httpClient,
     IRateLimitService rateLimitService,
@@ -556,10 +553,12 @@ public sealed partial class ForgeApiService(
     /// Retrieves dependency information for multiple mods in a single API call.
     /// </summary>
     /// <param name="modVersions">Collection of identifier (mod ID or GUID) and version pairs.</param>
+    /// <param name="sptVersion">The SPT version to resolve dependency versions against.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>Flattened dependency tree with recursive structure or an error.</returns>
     public async Task<OneOf<List<ModDependency>, NotFound, ApiError>> GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
+        SemanticVersioning.Version sptVersion,
         CancellationToken cancellationToken = default
     )
     {
@@ -577,7 +576,7 @@ public sealed partial class ForgeApiService(
                 modList.Select(m => $"{Uri.EscapeDataString(m.Identifier)}:{Uri.EscapeDataString(m.Version)}")
             );
 
-            var url = $"{_options.BaseUrl}mods/dependencies?mods={modsParam}";
+            var url = $"{_options.BaseUrl}mods/dependencies?mods={modsParam}&spt_version={sptVersion}";
 
             var response = await GetJsonAsync(url, cancellationToken);
 
@@ -588,12 +587,12 @@ public sealed partial class ForgeApiService(
 
             var apiResponse = JsonSerializer.Deserialize<ModDependenciesApiResponse>(response.Body, _jsonOptions);
 
-            if (apiResponse?.Success != true || apiResponse.Data is null)
+            if (apiResponse?.Success != true || apiResponse.Data is null || apiResponse.Data.Count == 0)
             {
                 return new NotFound();
             }
 
-            return apiResponse.Data;
+            return apiResponse.Data.Values.SelectMany(dependencies => dependencies).ToList();
         }
         catch (HttpRequestException ex)
         {

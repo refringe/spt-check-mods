@@ -127,15 +127,17 @@ public interface IForgeApiService
     /// Retrieves dependency information for multiple mods in a single API call.
     /// </summary>
     /// <param name="modVersions">Collection of identifier (mod ID or GUID) and version pairs.</param>
+    /// <param name="sptVersion">The SPT version to resolve dependency versions against.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>
     /// One of:
     /// - List&lt;ModDependency&gt;: Flattened dependency tree with recursive structure
-    /// - NotFound: No mods were provided
+    /// - NotFound: No mods were provided, or none resolved to a published mod version
     /// - ApiError: An error occurred during the API call
     /// </returns>
     Task<OneOf<List<ModDependency>, NotFound, ApiError>> GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
+        SemanticVersioning.Version sptVersion,
         CancellationToken cancellationToken = default
     );
 }

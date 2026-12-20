@@ -82,7 +82,7 @@ public sealed class UpdateCheckServiceTests
             [
                 new SafeToUpdateMod(
                     Version(ModId, "1.0.0"),
-                    Version(ModId, "1.0.1", "https://forge.sp-tarkov.com/mod/download/2471/check-mods/1.0.1"),
+                    Version(ModId, "1.0.1", "https://sp-mod.com/mod/download/2471/check-mods/1.0.1"),
                     "newer_version_available"
                 ),
             ],
@@ -96,7 +96,7 @@ public sealed class UpdateCheckServiceTests
         Assert.NotNull(result);
         Assert.Equal(CheckModsUpdateStatus.UpdateAvailable, result.Status);
         Assert.Equal("1.0.1", result.LatestVersion);
-        Assert.Equal("https://forge.sp-tarkov.com/mod/download/2471/check-mods/1.0.1", result.DownloadLink);
+        Assert.Equal("https://sp-mod.com/mod/download/2471/check-mods/1.0.1", result.DownloadLink);
     }
 
     [Fact]

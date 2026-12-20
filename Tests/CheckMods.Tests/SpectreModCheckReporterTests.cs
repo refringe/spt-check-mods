@@ -9,7 +9,7 @@ namespace CheckMods.Tests;
 public sealed class SpectreModCheckReporterTests
 {
     [Theory]
-    [InlineData("https://forge.sp-tarkov.com/mod/123/cool-mod")]
+    [InlineData("https://sp-mod.com/mod/123/cool-mod")]
     [InlineData("https://example.com/path?query=1&x=2")]
     public void IsLinkUrlSafe_accepts_normal_urls(string url)
     {

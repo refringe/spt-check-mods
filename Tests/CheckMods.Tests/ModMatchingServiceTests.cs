@@ -42,7 +42,7 @@ public sealed class ModMatchingServiceTests
             Thumbnail: null,
             Downloads: 0,
             SourceCodeLinks: null,
-            DetailUrl: $"https://forge.sp-tarkov.com/mod/{id}/{slug}",
+            DetailUrl: $"https://sp-mod.com/mod/{id}/{slug}",
             Owner: ownerName is null ? null : new ModAuthor(1, ownerName, null),
             Versions: null
         );
@@ -207,17 +207,13 @@ public sealed class ModMatchingServiceTests
         var progressCalls = new List<(int Current, int Total)>();
 
         await CreateService(api)
-            .MatchModsAsync(
-                mods,
-                SptVersion,
-                (_, current, total) =>
+            .MatchModsAsync(mods, SptVersion, (_, current, total) =>
+            {
+                lock (progressCalls)
                 {
-                    lock (progressCalls)
-                    {
-                        progressCalls.Add((current, total));
-                    }
+                    progressCalls.Add((current, total));
                 }
-            );
+            });
 
         Assert.Equal(3, progressCalls.Count);
         Assert.All(progressCalls, c => Assert.Equal(3, c.Total));

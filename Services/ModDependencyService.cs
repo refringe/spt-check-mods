@@ -2,14 +2,12 @@ using CheckMods.Models;
 using CheckMods.Services.Interfaces;
 using CheckMods.Utils;
 using Microsoft.Extensions.Logging;
-using SPTarkov.DI.Annotations;
 
 namespace CheckMods.Services;
 
 /// <summary>
 /// Service responsible for analyzing mod dependencies and building a dependency tree.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class ModDependencyService(IForgeApiService forgeApiService, ILogger<ModDependencyService> logger)
     : IModDependencyService
 {
@@ -18,11 +16,13 @@ public sealed class ModDependencyService(IForgeApiService forgeApiService, ILogg
     /// </summary>
     /// <param name="mods">The mods to analyze dependencies for.</param>
     /// <param name="installedModGuids">Set of GUIDs for mods that are currently installed.</param>
+    /// <param name="sptVersion">The installed SPT version that dependency versions are resolved against.</param>
     /// <param name="progressCallback">Optional callback for progress updates (current, total).</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     public async Task<DependencyAnalysisResult> AnalyzeDependenciesAsync(
         IEnumerable<Mod> mods,
         HashSet<string> installedModGuids,
+        SemanticVersioning.Version sptVersion,
         Action<int, int>? progressCallback = null,
         CancellationToken cancellationToken = default
     )
@@ -95,6 +95,7 @@ public sealed class ModDependencyService(IForgeApiService forgeApiService, ILogg
 
             var depsResult = await forgeApiService.GetModDependenciesAsync(
                 [(modId.ToString(), mod.LocalVersion)],
+                sptVersion,
                 cancellationToken
             );
 
@@ -121,6 +122,7 @@ public sealed class ModDependencyService(IForgeApiService forgeApiService, ILogg
 
             var targetResult = await forgeApiService.GetModDependenciesAsync(
                 [(modId.ToString(), targetVersion)],
+                sptVersion,
                 cancellationToken
             );
 
@@ -298,8 +300,7 @@ public sealed class ModDependencyService(IForgeApiService forgeApiService, ILogg
         List<DependencyNode> children
     )
     {
-        var mod =
-            installedMod
+        var mod = installedMod
             ?? new Mod
             {
                 Guid = dependency.Guid,

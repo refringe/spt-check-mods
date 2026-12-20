@@ -3,14 +3,12 @@ using CheckMods.Models;
 using CheckMods.Services.Interfaces;
 using CheckMods.Utils;
 using Microsoft.Extensions.Logging;
-using SPTarkov.DI.Annotations;
 
 namespace CheckMods.Services;
 
 /// <summary>
 /// Main application service that orchestrates the SPT mod checking workflow.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class ApplicationService(
     IForgeApiService forgeApiService,
     ISptInstallationService sptInstallationService,
@@ -113,7 +111,7 @@ public sealed class ApplicationService(
             CheckModVersionCompatibility(mods, sptVersion);
 
             logger.LogDebug("Checking mod dependencies");
-            await CheckModDependenciesAsync(mods, cancellationToken);
+            await CheckModDependenciesAsync(mods, sptVersion, cancellationToken);
 
             logger.LogDebug("Displaying results");
             reporter.VersionTable(mods);
@@ -590,15 +588,8 @@ public sealed class ApplicationService(
         reporter.Blank();
         reporter.Heading($"Verifying Forge records for {mods.Count} mods...");
 
-        await reporter.RunForgeQueryProgressAsync(
-            mods.Count,
-            setValue =>
-                modMatchingService.MatchModsAsync(
-                    mods,
-                    sptVersion,
-                    (_, current, _) => setValue(current),
-                    cancellationToken
-                )
+        await reporter.RunForgeQueryProgressAsync(mods.Count, setValue =>
+            modMatchingService.MatchModsAsync(mods, sptVersion, (_, current, _) => setValue(current), cancellationToken)
         );
 
         reporter.Success("Forge verification complete!");
@@ -721,8 +712,13 @@ public sealed class ApplicationService(
     /// Checks mod dependencies and displays a dependency tree with any issues.
     /// </summary>
     /// <param name="mods">Mods to check dependencies for.</param>
+    /// <param name="sptVersion">The installed SPT version.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
-    private async Task CheckModDependenciesAsync(List<Mod> mods, CancellationToken cancellationToken = default)
+    private async Task CheckModDependenciesAsync(
+        List<Mod> mods,
+        SemanticVersioning.Version sptVersion,
+        CancellationToken cancellationToken = default
+    )
     {
         if (!mods.Any(m => m.IsMatched))
         {
@@ -753,15 +749,14 @@ public sealed class ApplicationService(
 
         reporter.Heading($"Checking mod dependencies for {matchedCount} mods...");
 
-        var result = await reporter.RunForgeQueryProgressAsync(
-            matchedCount + updatableCount,
-            setValue =>
-                modDependencyService.AnalyzeDependenciesAsync(
-                    mods,
-                    installedGuids,
-                    (current, _) => setValue(current),
-                    cancellationToken
-                )
+        var result = await reporter.RunForgeQueryProgressAsync(matchedCount + updatableCount, setValue =>
+            modDependencyService.AnalyzeDependenciesAsync(
+                mods,
+                installedGuids,
+                sptVersion,
+                (current, _) => setValue(current),
+                cancellationToken
+            )
         );
 
         reporter.DependencyResults(result);
