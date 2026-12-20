@@ -1,4 +1,110 @@
 {
   "schemaVersion": 1,
-  "ignored": []
+  "ignored": [
+    {
+      "apiModId": 2516,
+      "name": ".22lr Ammunition",
+      "guid": "com.c11.spt22lr",
+      "localVersion": "1.5.0",
+      "ignoredLatestVersion": "1.6.0"
+    },
+    {
+      "apiModId": 2639,
+      "name": "Auto Shoulder Swap",
+      "guid": "com.hazelify.stancesync",
+      "localVersion": "1.0.1",
+      "ignoredLatestVersion": "1.0.2"
+    },
+    {
+      "apiModId": 2711,
+      "name": "Better OKP-7",
+      "guid": "com.eukyre.betterokp7",
+      "localVersion": "1.0.0",
+      "ignoredLatestVersion": "1.0.1"
+    },
+    {
+      "apiModId": 2627,
+      "name": "Bounty Board — Dynamic PMC Contracts",
+      "guid": "com.vonbraunz.bountyboard",
+      "localVersion": "2.0.0",
+      "ignoredLatestVersion": "2.0.1"
+    },
+    {
+      "apiModId": 2167,
+      "name": "CNN - CONTAINERS - RE-UPLOAD",
+      "guid": "com.cannuccia.cnn-containers",
+      "localVersion": "4.3.0",
+      "ignoredLatestVersion": "4.4.0"
+    },
+    {
+      "apiModId": 1090,
+      "name": "Color Converter API",
+      "guid": "com.rairai.colorconverterapi.eft",
+      "localVersion": "1.1.0",
+      "ignoredLatestVersion": "1.1.1"
+    },
+    {
+      "apiModId": 2239,
+      "name": "Couturier - gear and clothing pack",
+      "guid": "com.turbodestroyer.couturier",
+      "localVersion": "2.0.2",
+      "ignoredLatestVersion": "2.0.3"
+    },
+    {
+      "apiModId": 2657,
+      "name": "Cultist Circle Improvements",
+      "guid": "com.acidphantasm.cultistcircleimprovements",
+      "localVersion": "1.0.1",
+      "ignoredLatestVersion": "1.0.2"
+    },
+    {
+      "apiModId": 2451,
+      "name": "Echoes of T***** - Requisitions - NG",
+      "guid": "com.crypluto.echoesoftarkovrequisitions",
+      "localVersion": "2.0.0",
+      "ignoredLatestVersion": "2.0.4"
+    },
+    {
+      "apiModId": 1263,
+      "name": "Epic's All in One",
+      "guid": "com.epicrangetime.aio",
+      "localVersion": "4.0.7",
+      "ignoredLatestVersion": "4.0.8"
+    },
+    {
+      "apiModId": 1274,
+      "name": "Healing Autocancel",
+      "guid": "healingautocancel",
+      "localVersion": "1.0.0",
+      "ignoredLatestVersion": "5.0.0"
+    },
+    {
+      "apiModId": 2314,
+      "name": "Season Rotator",
+      "guid": "com.turbodestroyer.seasonrotator",
+      "localVersion": "1.0.0",
+      "ignoredLatestVersion": "2.0.0"
+    },
+    {
+      "apiModId": 2060,
+      "name": "Secure Mapbook",
+      "guid": "com.mrvibesrsa.securemapbook",
+      "localVersion": "1.5.5",
+      "ignoredLatestVersion": "1.5.6"
+    },
+    {
+      "apiModId": 2248,
+      "name": "Separate Hostility",
+      "guid": "com.elmerglue.separatehostility",
+      "localVersion": "1.0.0",
+      "ignoredLatestVersion": "2.0.0"
+    },
+    {
+      "apiModId": 1023,
+      "name": "WTT- Artem",
+      "guid": "com.crackbone.artem-wtt",
+      "localVersion": "3.0.0",
+      "ignoredLatestVersion": "3.0.1"
+    }
+  ]
 }
