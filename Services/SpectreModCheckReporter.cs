@@ -3,14 +3,12 @@ using CheckMods.Models;
 using CheckMods.Services.Interfaces;
 using CheckMods.Utils;
 using Spectre.Console;
-using SPTarkov.DI.Annotations;
 
 namespace CheckMods.Services;
 
 /// <summary>
 /// Spectre.Console implementation of <see cref="IModCheckReporter"/>.
 /// </summary>
-[Injectable(InjectionType.Singleton)]
 public sealed class SpectreModCheckReporter : IModCheckReporter
 {
     /// <summary>
@@ -51,7 +49,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         AnsiConsole.Write(new FigletText("Check Mods").LeftJustified().Color(Color.Blue));
         AnsiConsole.MarkupLine("[fuchsia]A tool to check for mod issues and updates.[/]");
         AnsiConsole.MarkupLine($"[grey]{tagline}[/]");
-        AnsiConsole.MarkupLine("[link]https://forge.sp-tarkov.com[/]");
+        AnsiConsole.MarkupLine("[link]https://sp-mod.com[/]");
         AnsiConsole.WriteLine();
         AnsiConsole.Write(new Rule().RuleStyle("grey"));
         AnsiConsole.WriteLine();
@@ -256,7 +254,9 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     {
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[yellow]No mods found.[/]");
-        AnsiConsole.MarkupLine("[grey]Server mods should be located in:[/] SPT/user/mods");
+        AnsiConsole.MarkupLine(
+            "[grey]Server mods should be located in:[/] SPT_Runtime/user/mods (SPT/user/mods on SPT 4.0)"
+        );
         AnsiConsole.MarkupLine("[grey]Client mods should be located in:[/] BepInEx/plugins");
         AnsiConsole.WriteLine();
     }
@@ -445,7 +445,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         if (serverInClient.Count > 0)
         {
             var tree = new Tree(
-                "[yellow]Server mods found in the client folder[/] [grey](BepInEx/plugins)[/][yellow]. Move them into[/] [grey]SPT/user/mods[/]"
+                "[yellow]Server mods found in the client folder[/] [grey](BepInEx/plugins)[/][yellow]. Move them into[/] [grey]SPT_Runtime/user/mods[/] [yellow](or[/] [grey]SPT/user/mods[/] [yellow]on SPT 4.0)[/]"
             );
             foreach (var mod in serverInClient)
             {
@@ -458,7 +458,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         if (clientInServer.Count > 0)
         {
             var tree = new Tree(
-                "[yellow]Client mods found in the server folder[/] [grey](SPT/user/mods)[/][yellow]. Move them into[/] [grey]BepInEx/plugins[/]"
+                "[yellow]Client mods found in the server mods folder[/] [grey](user/mods)[/][yellow]. Move them into[/] [grey]BepInEx/plugins[/]"
             );
             foreach (var mod in clientInServer)
             {

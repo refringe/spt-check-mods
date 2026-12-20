@@ -4,7 +4,6 @@ using CheckMods.Configuration;
 using CheckMods.Services.Interfaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using SPTarkov.DI.Annotations;
 
 namespace CheckMods.Services;
 
@@ -13,7 +12,6 @@ namespace CheckMods.Services;
 /// server-side limits with a single token-bucket limiter that smooths to a steady sustained rate, and reacts to rate
 /// limiting (429) and transient errors with retries and backoff. All limiter state is shared across requests.
 /// </summary>
-[Injectable(InjectionType.Singleton)]
 public sealed class RateLimitService : IRateLimitService, IDisposable
 {
     /// <summary>

@@ -113,6 +113,7 @@ internal sealed class FakeForgeApiService : IForgeApiService
 
     public Task<OneOf<List<ModDependency>, NotFound, ApiError>> GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
+        SemanticVersioning.Version sptVersion,
         CancellationToken cancellationToken = default
     )
     {

@@ -1,0 +1,6 @@
+name: Check Mods CodeQL config
+
+threat-models: local
+
+paths-ignore:
+  - Tests

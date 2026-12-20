@@ -7,7 +7,6 @@ using CheckMods.Services.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using SPTarkov.DI;
 
 namespace CheckMods.Extensions;
 
@@ -40,9 +39,20 @@ public static class ServiceCollectionExtensions
             builder.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
         });
 
-        var diHandler = new DependencyInjectionHandler(services);
-        diHandler.AddInjectableTypesFromAssembly(Assembly.GetExecutingAssembly());
-        diHandler.InjectAll();
+        services.AddSingleton<IBrowserLauncher, BrowserLauncher>();
+        services.AddSingleton<IIgnoredUpdateStore, IgnoredUpdateStore>();
+        services.AddSingleton<IModCheckReporter, SpectreModCheckReporter>();
+        services.AddSingleton<IRateLimitService, RateLimitService>();
+
+        services.AddTransient<IApplicationService, ApplicationService>();
+        services.AddTransient<IIgnoredUpdateWorkflow, IgnoredUpdateWorkflow>();
+        services.AddTransient<IModDependencyService, ModDependencyService>();
+        services.AddTransient<IModEnrichmentService, ModEnrichmentService>();
+        services.AddTransient<IModMatchingService, ModMatchingService>();
+        services.AddTransient<IModReconciliationService, ModReconciliationService>();
+        services.AddTransient<IModScannerService, ModScannerService>();
+        services.AddTransient<ISptInstallationService, SptInstallationService>();
+        services.AddTransient<IUpdateCheckService, UpdateCheckService>();
 
         // Register ForgeApiService as a typed HttpClient.
         services.AddHttpClient<IForgeApiService, ForgeApiService>(

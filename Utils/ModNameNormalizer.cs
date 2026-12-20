@@ -21,9 +21,8 @@ public static class ModNameNormalizer
             return string.Empty;
         }
 
-        var result = _charsToRemove.Aggregate(
-            name.ToLowerInvariant(),
-            (current, c) => current.Replace(c.ToString(), string.Empty)
+        var result = _charsToRemove.Aggregate(name.ToLowerInvariant(), (current, c) =>
+            current.Replace(c.ToString(), string.Empty)
         );
 
         if (removeComponentSuffixes)

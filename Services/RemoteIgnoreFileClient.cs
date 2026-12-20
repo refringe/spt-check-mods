@@ -9,8 +9,7 @@ using Microsoft.Extensions.Options;
 namespace CheckMods.Services;
 
 /// <summary>
-/// HTTP client for the author-maintained remote base ignore list. Registered via AddHttpClient; carries no [Injectable]
-/// attribute.
+/// HTTP client for the author-maintained remote base ignore list.
 /// </summary>
 public sealed class RemoteIgnoreFileClient(
     HttpClient httpClient,

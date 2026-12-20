@@ -22,7 +22,7 @@ If you discover a security vulnerability in SPT Check Mods, please report it res
 
 SPT Check Mods handles:
 - File system access for mod scanning
-- Network requests to `forge.sp-tarkov.com` API
+- Network requests to `sp-mod.com` API
 
 ## Disclosure Policy
 

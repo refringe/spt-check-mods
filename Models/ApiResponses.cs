@@ -196,7 +196,7 @@ public record IncompatibleMod(
 /// </summary>
 public record ModDependenciesApiResponse(
     [property: JsonPropertyName("success")] bool Success,
-    [property: JsonPropertyName("data")] List<ModDependency>? Data
+    [property: JsonPropertyName("data")] Dictionary<string, List<ModDependency>>? Data
 );
 
 /// <summary>

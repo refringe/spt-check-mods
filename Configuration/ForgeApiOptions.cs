@@ -5,5 +5,5 @@ namespace CheckMods.Configuration;
 /// </summary>
 public class ForgeApiOptions
 {
-    public string BaseUrl { get; set; } = "https://forge.sp-tarkov.com/api/v0/";
+    public string BaseUrl { get; set; } = "https://sp-mod.com/api/v0/";
 }

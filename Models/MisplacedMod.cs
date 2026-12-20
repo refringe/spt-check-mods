@@ -38,7 +38,7 @@ public sealed record CrossInstalledDirectory(
 /// </summary>
 /// <param name="WrongFolder">
 /// Mods found in the wrong installation folder entirely (a server mod under BepInEx/plugins, or a client mod under
-/// SPT/user/mods).
+/// the server mods folder).
 /// </param>
 /// <param name="CrossInstalled">Plugins subdirectories that contain two or more unrelated mods.</param>
 public sealed record MisplacedModReport(

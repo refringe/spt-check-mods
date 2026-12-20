@@ -7,14 +7,12 @@ using CheckMods.Services.Interfaces;
 using CheckMods.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using SPTarkov.DI.Annotations;
 
 namespace CheckMods.Services;
 
 /// <summary>
 /// Unified service for scanning both server and client mods from disk. Returns unified Mod objects with validation warnings.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class ModScannerService(
     IOptions<ModScannerOptions> options,
     IModCheckReporter reporter,
@@ -28,7 +26,7 @@ public sealed class ModScannerService(
     {
         logger.LogDebug("Scanning server mods at: {SptPath}", sptPath);
 
-        var modsDir = Path.Combine(sptPath, "SPT", "user", "mods");
+        var modsDir = SptPaths.ServerModsDirectory(sptPath);
         List<Mod> mods = [];
 
         if (!Directory.Exists(modsDir))
@@ -488,7 +486,7 @@ public sealed class ModScannerService(
     /// <inheritdoc />
     public string? GetSptVersion(string sptPath)
     {
-        var coreDllPath = Path.Combine(sptPath, "SPT", "SPTarkov.Server.Core.dll");
+        var coreDllPath = Path.Combine(SptPaths.ServerDirectory(sptPath), SptPaths.CoreDllName);
 
         if (!File.Exists(coreDllPath))
         {
@@ -515,9 +513,8 @@ public sealed class ModScannerService(
     {
         List<MisplacedMod> wrongFolder = [];
 
-        // Client mods incorrectly placed in the server folder (SPT/user/mods). Scans recursively, including DLLs
-        // loose in the mods root and nested in subfolders.
-        var serverModsDir = Path.Combine(sptPath, "SPT", "user", "mods");
+        // Find client mods anywhere under the server mods folder, including loose DLLs and nested subfolders.
+        var serverModsDir = SptPaths.ServerModsDirectory(sptPath);
         if (Directory.Exists(serverModsDir))
         {
             foreach (var dllPath in Directory.GetFiles(serverModsDir, "*.dll", SearchOption.AllDirectories))
@@ -759,7 +756,7 @@ public sealed class ModScannerService(
 
     private Mod? ExtractServerModMetadata(string dllPath, string sptDirectory)
     {
-        var loadContext = new SptAssemblyLoadContext(sptDirectory);
+        var loadContext = new SptAssemblyLoadContext(SptPaths.ServerDirectory(sptDirectory));
 
         try
         {
@@ -772,13 +769,11 @@ public sealed class ModScannerService(
                 return null;
             }
 
-            // Use reflection to access properties
-            var metadataType = metadata.GetType();
-            var modGuid = metadataType.GetProperty("ModGuid")?.GetValue(metadata)?.ToString();
-            var name = metadataType.GetProperty("Name")?.GetValue(metadata)?.ToString();
-            var author = metadataType.GetProperty("Author")?.GetValue(metadata)?.ToString();
-            var modVersion = metadataType.GetProperty("Version")?.GetValue(metadata)?.ToString();
-            var sptVersion = metadataType.GetProperty("SptVersion")?.GetValue(metadata)?.ToString();
+            var modGuid = ReadMetadataProperty(metadata, "ModGuid");
+            var name = ReadMetadataProperty(metadata, "Name");
+            var author = ReadMetadataProperty(metadata, "Author");
+            var modVersion = ReadMetadataProperty(metadata, "Version");
+            var sptVersion = ReadMetadataProperty(metadata, "SptVersion");
 
             if (string.IsNullOrEmpty(modGuid))
             {
@@ -810,7 +805,7 @@ public sealed class ModScannerService(
     private static object? LoadSptMetadataFromAssembly(Assembly assembly)
     {
         var types = GetLoadableTypes(assembly);
-        var metadataType = types.FirstOrDefault(t => t.BaseType?.Name == "AbstractModMetadata" && !t.IsAbstract);
+        var metadataType = types.FirstOrDefault(IsModMetadataType);
 
         if (metadataType is null)
         {
@@ -818,6 +813,31 @@ public sealed class ModScannerService(
         }
 
         return Activator.CreateInstance(metadataType);
+    }
+
+    /// <summary>
+    /// Whether the type is mod metadata: an AbstractModMetadata subclass (SPT 4.0) or an IModMetadata implementation.
+    /// </summary>
+    private static bool IsModMetadataType(Type type)
+    {
+        if (!type.IsClass || type.IsAbstract)
+        {
+            return false;
+        }
+
+        return type.BaseType?.Name == "AbstractModMetadata" || type.GetInterfaces().Any(i => i.Name == "IModMetadata");
+    }
+
+    /// <summary>
+    /// Reads a metadata property as a string, including properties implemented explicitly for the metadata interface.
+    /// </summary>
+    private static string? ReadMetadataProperty(object metadata, string propertyName)
+    {
+        var type = metadata.GetType();
+        var property = type.GetProperty(propertyName)
+            ?? type.GetInterfaces().Select(i => i.GetProperty(propertyName)).FirstOrDefault(p => p is not null);
+
+        return property?.GetValue(metadata)?.ToString();
     }
 
     /// <summary>
@@ -873,14 +893,13 @@ public sealed class ModScannerService(
     }
 
     /// <summary>
-    /// Custom AssemblyLoadContext that resolves SPT assemblies from the SPT directory.
+    /// Custom AssemblyLoadContext that resolves SPT assemblies from the server directory.
     /// </summary>
-    private sealed class SptAssemblyLoadContext(string sptDirectory) : AssemblyLoadContext(true)
+    private sealed class SptAssemblyLoadContext(string serverDirectory) : AssemblyLoadContext(true)
     {
         protected override Assembly? Load(AssemblyName assemblyName)
         {
-            // Try to find the assembly in the SPT directory
-            var sptPath = Path.Combine(sptDirectory, "SPT", $"{assemblyName.Name}.dll");
+            var sptPath = Path.Combine(serverDirectory, $"{assemblyName.Name}.dll");
             if (File.Exists(sptPath))
             {
                 using var stream = new MemoryStream(File.ReadAllBytes(sptPath));

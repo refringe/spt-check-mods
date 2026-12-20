@@ -19,7 +19,8 @@ A .NET 9 console application that validates Single Player Tarkov (SPT) mod compa
 
 ## Requirements
 
-- A valid SPT 4.0+ installation
+- A valid SPT 4.0 or 4.1 installation
+- The .NET runtime your SPT version already requires (.NET 9 for SPT 4.0, .NET 10 for SPT 4.1)
 
 ## Installation
 
@@ -66,8 +67,24 @@ Check Mods keeps its data under `%APPDATA%\SptCheckMods`:
 - **Ignored updates**: `%APPDATA%\SptCheckMods\ignored-updates.json`
 
 ### Supported Mod Formats
-- **Server Mods**: SPT mods with `AbstractModMetadata` in `SPT/user/mods`
+- **Server Mods**: SPT mods with `IModMetadata` in `SPT_Runtime/user/mods` (SPT 4.1), or with `AbstractModMetadata` in `SPT/user/mods` (SPT 4.0)
 - **Client Mods**: BepInEx plugins with `BepInPlugin` attribute in `BepInEx/plugins`
+
+## Community Ignore List
+
+Some mods are published to the Forge with a new version number while their files still report the old one, so the
+"update available" prompt never clears. Check Mods can pull a shared list of these known false positives from
+[`ignored-updates.json`](https://github.com/refringe/spt-check-mods/blob/ignore-list/ignored-updates.json) on the
+`ignore-list` branch, which holds only that file.
+
+1. **Suggest**: use the report option inside Check Mods, which opens a pre-filled issue on this repository.
+2. **Review**: a workflow checks each entry against the Forge listing and comments with the result. Other new issues
+   are also scanned for suggestions that were filed without the form.
+3. **Publish**: a maintainer adds the `ignore-approved` label, which adds the valid entries to the list and closes the
+   issue.
+
+The workflows need three repository settings: an `ANTHROPIC_API_KEY` secret, a `DISCORD_WEBHOOK_URL` secret, and
+optionally an `IGNORE_TRIAGE_MODEL` variable (defaults to `claude-haiku-5-5`).
 
 ## Contributing
 

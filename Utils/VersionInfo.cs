@@ -43,10 +43,10 @@ public static class VersionInfo
     private static string ReadGitHash()
     {
         return Assembly
-                .GetExecutingAssembly()
-                .GetCustomAttributes<AssemblyMetadataAttribute>()
-                .FirstOrDefault(attr => attr.Key == "GitHash")
-                ?.Value
+            .GetExecutingAssembly()
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attr => attr.Key == "GitHash")
+            ?.Value
             ?? "unknown";
     }
 }
