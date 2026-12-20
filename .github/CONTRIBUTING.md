@@ -15,8 +15,8 @@ This project adheres to the Contributor Covenant [Code of Conduct](CODE_OF_CONDU
 
 ### Development Setup
 1. Fork the repository
-2. Clone your fork: `git clone https://github.com/your-username/SPT-Check-Mods.git`
-3. Navigate to the project: `cd SPT-Check-Mods`
+2. Clone your fork: `git clone https://github.com/your-username/spt-check-mods.git`
+3. Navigate to the project: `cd spt-check-mods`
 4. Restore dependencies: `dotnet restore`
 5. Build the project: `dotnet build`
 

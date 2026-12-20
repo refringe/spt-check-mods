@@ -935,7 +935,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         AnsiConsole.MarkupLine("[grey]Expert tip: Read the mod page before installing or updating mods.[/]");
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine(
-            "[white]Find an issue [italic]with this tool[/]? Find Refringe on Discord, or [link=https://github.com/refringe/SPT-Check-Mods/issues/new]submit a bug report[/].[/]"
+            "[white]Find an issue [italic]with this tool[/]? Find Refringe on Discord, or [link=https://github.com/refringe/spt-check-mods/issues/new]submit a bug report[/].[/]"
         );
         AnsiConsole.WriteLine();
     }

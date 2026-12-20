@@ -25,12 +25,12 @@ A .NET 9 console application that validates Single Player Tarkov (SPT) mod compa
 ## Installation
 
 ### Option 1: Download Release
-Download the latest release (`CheckMods-win-x64.exe`) from the [Releases](https://github.com/refringe/SPT-Check-Mods/releases) page, then move it into the root of your SPT installation directory. Running it from there checks the mods in that installation.
+Download the latest release (`CheckMods-win-x64.exe`) from the [Releases](https://github.com/refringe/spt-check-mods/releases) page, then move it into the root of your SPT installation directory. Running it from there checks the mods in that installation.
 
 ### Option 2: Build from Source
 ```bash
-git clone https://github.com/refringe/SPT-Check-Mods.git
-cd SPT-Check-Mods
+git clone https://github.com/refringe/spt-check-mods.git
+cd spt-check-mods
 dotnet build
 ```
 

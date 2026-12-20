@@ -64,7 +64,7 @@ public static class ServiceCollectionExtensions
                 var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.0";
                 client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("SPT-Check-Mods", version));
                 client.DefaultRequestHeaders.UserAgent.Add(
-                    new ProductInfoHeaderValue("(+https://github.com/refringe/SPT-Check-Mods)")
+                    new ProductInfoHeaderValue("(+https://github.com/refringe/spt-check-mods)")
                 );
             }
         );
@@ -79,7 +79,7 @@ public static class ServiceCollectionExtensions
                 var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.0";
                 client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("SPT-Check-Mods", version));
                 client.DefaultRequestHeaders.UserAgent.Add(
-                    new ProductInfoHeaderValue("(+https://github.com/refringe/SPT-Check-Mods)")
+                    new ProductInfoHeaderValue("(+https://github.com/refringe/spt-check-mods)")
                 );
             }
         );

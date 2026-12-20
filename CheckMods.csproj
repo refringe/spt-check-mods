@@ -12,7 +12,7 @@
     <PublishSingleFile>true</PublishSingleFile>
     <ApplicationIcon>check-mods.ico</ApplicationIcon>
     <Copyright>2026 Refringe &lt;me@refringe.com&gt;</Copyright>
-    <Product>https://github.com/refringe/SPT-Check-Mods</Product>
+    <Product>https://github.com/refringe/spt-check-mods</Product>
     <AssemblyTitle>CheckMods</AssemblyTitle>
     <!--
     Baseline semver for local/dev builds. Releases override this via -p:BuildVersion (from the git tag). Bump this when
