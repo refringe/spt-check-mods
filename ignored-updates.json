@@ -23,6 +23,13 @@
       "ignoredLatestVersion": "1.0.1"
     },
     {
+      "apiModId": 374,
+      "name": "bluehead's AIO Trader",
+      "guid": "com.bluehead.aiotrader",
+      "localVersion": "5.3.0",
+      "ignoredLatestVersion": "5.3.1"
+    },
+    {
       "apiModId": 2627,
       "name": "Bounty Board — Dynamic PMC Contracts",
       "guid": "com.vonbraunz.bountyboard",
@@ -77,6 +84,13 @@
       "guid": "healingautocancel",
       "localVersion": "1.0.0",
       "ignoredLatestVersion": "5.0.0"
+    },
+    {
+      "apiModId": 1089,
+      "name": "Kaeno-TraderScrolling",
+      "guid": "com.kaeno.traderscrolling",
+      "localVersion": "4.0.0",
+      "ignoredLatestVersion": "4.1.0"
     },
     {
       "apiModId": 2314,
