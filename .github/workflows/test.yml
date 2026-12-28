@@ -27,3 +27,20 @@ jobs:
 
       - name: Test
         run: dotnet test CheckMods.slnx --no-restore --verbosity normal
+
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Publish Linux x64
+        run: dotnet publish CheckMods.csproj -c Release -r linux-x64 -o ./publish/linux-x64
+
+      - name: Start the published build on each .NET runtime
+        run: bash scripts/smoke-test.sh ./publish/linux-x64 9.0 10.0 11.0
