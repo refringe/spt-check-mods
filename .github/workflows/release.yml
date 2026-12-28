@@ -47,6 +47,9 @@ jobs:
     - name: Build and Publish Linux x64
       run: |
         dotnet publish CheckMods.csproj -c Release -r linux-x64 -p:BuildVersion=${{ steps.version.outputs.version }} -o ./publish/linux-x64
+
+    - name: Start the published build on each .NET runtime
+      run: bash scripts/smoke-test.sh ./publish/linux-x64 9.0 10.0 11.0
     
     - name: Check the export mod version matches the tag
       run: |

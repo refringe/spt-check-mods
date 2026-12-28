@@ -8,7 +8,7 @@ using BepInEx.Unity.IL2CPP;
 namespace CheckModsExport.Client;
 
 /// <summary>Writes the list of plugins BepInEx loaded to a file Check Mods reads.</summary>
-[BepInPlugin("com.refringe.checkmods", "CheckModsExport", "1.4.0")]
+[BepInPlugin("com.refringe.checkmods", "CheckModsExport", "1.4.1")]
 public class CheckModsExportPlugin : BasePlugin
 {
     private const int Schema = 1;
