@@ -17,7 +17,9 @@ jobs:
     - name: Setup .NET
       uses: actions/setup-dotnet@v6
       with:
-        dotnet-version: '9.0.x'
+        dotnet-version: |
+          9.0.x
+          10.0.x
     
     - name: Extract version from tag
       id: version
@@ -46,12 +48,49 @@ jobs:
       run: |
         dotnet publish CheckMods.csproj -c Release -r linux-x64 -p:BuildVersion=${{ steps.version.outputs.version }} -o ./publish/linux-x64
     
+    - name: Check the export mod version matches the tag
+      run: |
+        TAG_CORE=$(echo "${{ steps.version.outputs.version }}" | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+')
+        CLIENT=$(grep -oP 'BepInPlugin\("[^"]+",\s*"[^"]+",\s*"\K[^"]+' Exporter/Client/CheckModsExportPlugin.cs)
+        SERVER=$(grep -oP 'Version Version \{ get; init; \} = new\("\K[^"]+' Exporter/Server/CheckModsExport.cs)
+        echo "Tag: ${TAG_CORE}, export plugin: ${CLIENT}, export server mod: ${SERVER}"
+        if [ "$CLIENT" != "$TAG_CORE" ] || [ "$SERVER" != "$TAG_CORE" ]; then
+          echo "::error::The export mod version must match the release tag."
+          exit 1
+        fi
+
+    - name: Build the export mod
+      run: |
+        dotnet build Exporter/Server/CheckModsExport.csproj -c Release
+        dotnet build Exporter/Client/CheckModsExport.csproj -c Release
+
+    - name: Package release archives
+      run: |
+        cp publish/win-x64/CheckMods-win-x64.exe stage-tool-win.exe
+        cp publish/linux-x64/CheckMods-linux-x64 stage-tool-linux
+        chmod +x stage-tool-linux
+        for TARGET in win-x64 linux-x64; do
+          mkdir -p "stage/SPT4-${TARGET}"
+          SPT5="stage/SPT5-${TARGET}"
+          mkdir -p "${SPT5}/SPT_Runtime/user/mods/Refringe-CheckModsExport" "${SPT5}/BepInEx/plugins/CheckModsExport"
+          cp Exporter/Server/bin/Release/CheckModsExport.dll "${SPT5}/SPT_Runtime/user/mods/Refringe-CheckModsExport/"
+          cp Exporter/Client/bin/Release/CheckModsExport.dll "${SPT5}/BepInEx/plugins/CheckModsExport/"
+        done
+        mkdir -p release
+        for SPT in SPT4 SPT5; do
+          cp stage-tool-win.exe "stage/${SPT}-win-x64/CheckMods-win-x64.exe"
+          cp -p stage-tool-linux "stage/${SPT}-linux-x64/CheckMods-linux-x64"
+          (cd "stage/${SPT}-win-x64" && zip -r -9 "../../release/CheckMods-${SPT}-win-x64.zip" .)
+          tar -czf "release/CheckMods-${SPT}-linux-x64.tar.gz" -C "stage/${SPT}-linux-x64" .
+        done
+
     - name: Create Release
       uses: softprops/action-gh-release@v3
       with:
         files: |
-          ./publish/win-x64/CheckMods-*.exe
-          ./publish/win-x64/CheckMods-*.zip
-          ./publish/linux-x64/CheckMods-*
+          ./release/CheckMods-SPT4-win-x64.zip
+          ./release/CheckMods-SPT4-linux-x64.tar.gz
+          ./release/CheckMods-SPT5-win-x64.zip
+          ./release/CheckMods-SPT5-linux-x64.tar.gz
         generate_release_notes: true
         prerelease: ${{ steps.version.outputs.prerelease == 'true' }}

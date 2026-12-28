@@ -91,6 +91,9 @@ public interface IModCheckReporter
     /// <summary>Displays the final version summary table and update/blocked lists.</summary>
     void VersionTable(List<Mod> mods);
 
+    /// <summary>Shows what the mod export holds and asks whether to use it or scan the mod folders.</summary>
+    bool PromptUseModExport(ModExportSnapshot snapshot);
+
     /// <summary>Asks whether to fetch the author-maintained remote ignore list. Defaults to no.</summary>
     bool PromptFetchRemoteIgnores();
 

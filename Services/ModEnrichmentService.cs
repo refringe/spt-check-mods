@@ -64,5 +64,10 @@ public sealed class ModEnrichmentService(IForgeApiService forgeApiService, ILogg
         ProcessUpdates(updatesData.Blocked, b => b.ModId, (m, b) => m.UpdateFromBlocked(b));
         ProcessUpdates(updatesData.UpToDate, u => u.ModId, (m, u) => m.UpdateFromUpToDate(u));
         ProcessUpdates(updatesData.Incompatible, i => i.ModId, (m, i) => m.UpdateFromIncompatible(i));
+
+        foreach (var mod in matchedMods)
+        {
+            mod.UpdateFromNewestForgeVersion();
+        }
     }
 }

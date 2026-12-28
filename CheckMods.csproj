@@ -3,8 +3,8 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net9.0</TargetFramework>
     <RollForward>LatestMajor</RollForward>
-    <!-- The projects under Tests/ and Tools/ must not be compiled into the main app. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**;Tools\**</DefaultItemExcludes>
+    <!-- The projects under Tests/, Tools/ and Exporter/ must not be compiled into the main app. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**;Tools\**;Exporter\**</DefaultItemExcludes>
     <LangVersion>13</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -12,14 +12,15 @@
     <PublishSingleFile>true</PublishSingleFile>
     <ApplicationIcon>check-mods.ico</ApplicationIcon>
     <Copyright>2026 Refringe &lt;me@refringe.com&gt;</Copyright>
-    <Product>https://github.com/refringe/SPT-Check-Mods</Product>
+    <Product>https://github.com/refringe/spt-check-mods</Product>
     <AssemblyTitle>CheckMods</AssemblyTitle>
     <!--
     Baseline semver for local/dev builds. Releases override this via -p:BuildVersion (from the git tag). Bump this when
     preparing a new release so local builds report the in-progress version.
     -->
-    <VersionPrefix>1.3.0</VersionPrefix>
+    <VersionPrefix>1.4.0</VersionPrefix>
     <GenerateAssemblyInformationalVersionAttribute>false</GenerateAssemblyInformationalVersionAttribute>
+    <DevInstallDir>$(MSBuildProjectDirectory)\..\..\</DevInstallDir>
   </PropertyGroup>
   <Target Name="GetGitHash" BeforeTargets="GetAssemblyAttributes;Publish">
     <!-- Capture the current Git commit hash and set it as a property. -->
@@ -76,36 +77,16 @@
       DestinationFiles="$(PublishDir)$(AssemblyName)-$(RuntimeIdentifier)"
     />
   </Target>
-  <!-- Compress the Windows executable into a zip file with optimal compression. -->
-  <UsingTask
-    TaskName="ZipFileWithCompression"
-    TaskFactory="RoslynCodeTaskFactory"
-    AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll"
-  >
-    <ParameterGroup>
-      <SourceFile ParameterType="System.String" Required="true" />
-      <DestinationArchive ParameterType="System.String" Required="true" />
-    </ParameterGroup>
-    <Task>
-      <Using Namespace="System.IO" />
-      <Using Namespace="System.IO.Compression" />
-      <Code Type="Fragment" Language="cs">
-        <![CDATA[
-          if (File.Exists(DestinationArchive)) File.Delete(DestinationArchive);
-          using var archive = ZipFile.Open(DestinationArchive, ZipArchiveMode.Create);
-          archive.CreateEntryFromFile(SourceFile, Path.GetFileName(SourceFile), CompressionLevel.Optimal);
-        ]]>
-      </Code>
-    </Task>
-  </UsingTask>
+  <!-- Copy the published Windows executable into the root of the development SPT install, when one is present. -->
   <Target
-    Name="ZipWindowsExe"
+    Name="CopyToDevInstall"
     AfterTargets="RenamePublishedExe"
-    Condition="'$(RuntimeIdentifier)' != '' AND $(RuntimeIdentifier.StartsWith('win'))"
+    Condition="'$(RuntimeIdentifier)' != '' AND $(RuntimeIdentifier.StartsWith('win')) AND Exists('$(DevInstallDir)EscapeFromTarkov.exe') AND Exists('$(DevInstallDir)BepInEx') AND Exists('$(DevInstallDir)SPT_Runtime')"
   >
-    <ZipFileWithCompression
-      SourceFile="$(PublishDir)$(AssemblyName)-$(RuntimeIdentifier).exe"
-      DestinationArchive="$(PublishDir)$(AssemblyName)-$(RuntimeIdentifier).zip"
+    <Copy
+      SourceFiles="$(PublishDir)$(AssemblyName)-$(RuntimeIdentifier).exe"
+      DestinationFolder="$(DevInstallDir)"
+      ContinueOnError="WarnAndContinue"
     />
   </Target>
   <ItemGroup>

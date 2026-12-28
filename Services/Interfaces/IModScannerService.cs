@@ -34,6 +34,22 @@ public interface IModScannerService
     );
 
     /// <summary>
+    /// Builds the server mods listed in an export, without reading their DLLs.
+    /// </summary>
+    /// <param name="export">The server mods export.</param>
+    /// <param name="sptPath">Path to the SPT installation directory.</param>
+    /// <returns>List of server mods with any validation warnings populated.</returns>
+    List<Mod> LoadServerMods(ModExportFile export, string sptPath);
+
+    /// <summary>
+    /// Builds the client mods listed in an export, grouping plugins the same way a scan does.
+    /// </summary>
+    /// <param name="export">The client plugins export.</param>
+    /// <param name="sptPath">Path to the SPT installation directory.</param>
+    /// <returns>List of client mods with any validation warnings populated.</returns>
+    List<Mod> LoadClientMods(ModExportFile export, string sptPath);
+
+    /// <summary>
     /// Extracts the SPT version from the installation.
     /// </summary>
     /// <param name="sptPath">Path to the SPT installation directory.</param>

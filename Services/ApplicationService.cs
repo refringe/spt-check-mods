@@ -13,6 +13,7 @@ public sealed class ApplicationService(
     IForgeApiService forgeApiService,
     ISptInstallationService sptInstallationService,
     IModScannerService modScannerService,
+    IModExportReader modExportReader,
     IModReconciliationService modReconciliationService,
     IModMatchingService modMatchingService,
     IModEnrichmentService modEnrichmentService,
@@ -302,6 +303,40 @@ public sealed class ApplicationService(
     }
 
     /// <summary>
+    /// Loads the installed mods from the last export when the user chooses it, otherwise from a scan of the disk.
+    /// </summary>
+    /// <param name="sptPath">Path to SPT installation.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    private async Task<(List<Mod> ServerMods, List<Mod> ClientMods)> LoadModsAsync(
+        string sptPath,
+        CancellationToken cancellationToken
+    )
+    {
+        var snapshot = modExportReader.Read(sptPath);
+        if (snapshot is null || Console.IsInputRedirected || !reporter.PromptUseModExport(snapshot))
+        {
+            logger.LogInformation("Scanning mods from disk");
+            return await modScannerService.ScanAllModsAsync(sptPath, cancellationToken);
+        }
+
+        logger.LogInformation("Loading mods from the export generated at {GeneratedAt}", snapshot.OldestGeneratedAt);
+
+        var serverMods = snapshot.Server is not null
+            ? modScannerService.LoadServerMods(snapshot.Server, sptPath)
+            : modScannerService.ScanServerMods(sptPath, cancellationToken);
+        var clientMods = snapshot.Client is not null
+            ? modScannerService.LoadClientMods(snapshot.Client, sptPath)
+            : await modScannerService.ScanClientModsAsync(sptPath, cancellationToken);
+
+        return (serverMods, clientMods);
+    }
+
+    private static List<Mod> ExcludeExportMod(List<Mod> mods)
+    {
+        return mods.Where(mod => !mod.Guid.Equals(SptPaths.ExportModGuid, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    /// <summary>
     /// Scans mods from disk and reconciles server/client components.
     /// </summary>
     /// <param name="sptPath">Path to SPT installation.</param>
@@ -315,7 +350,10 @@ public sealed class ApplicationService(
         CancellationToken cancellationToken = default
     )
     {
-        var (serverMods, clientMods) = await modScannerService.ScanAllModsAsync(sptPath, cancellationToken);
+        var (serverMods, clientMods) = await LoadModsAsync(sptPath, cancellationToken);
+
+        serverMods = ExcludeExportMod(serverMods);
+        clientMods = ExcludeExportMod(clientMods);
 
         // Drop any mods flagged as misplaced.
         if (misplacedReport.Any)
