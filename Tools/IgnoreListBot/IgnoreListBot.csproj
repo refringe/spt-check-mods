@@ -8,7 +8,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Anthropic" Version="13.23.0" />
+    <PackageReference Include="Anthropic" Version="13.25.0" />
     <PackageReference Include="SemanticVersioning" Version="3.0.0" />
   </ItemGroup>
 </Project>
