@@ -50,7 +50,7 @@ body:
     attributes:
       label: SPT Version
       description: The version of SPT you are running.
-      placeholder: "e.g. 4.0.0"
+      placeholder: "e.g. 5.0.0"
     validations:
       required: true
 

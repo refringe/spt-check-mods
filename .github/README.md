@@ -19,13 +19,20 @@ A .NET 9 console application that validates Single Player Tarkov (SPT) mod compa
 
 ## Requirements
 
-- A valid SPT 4.0 or 4.1 installation
-- The .NET runtime your SPT version already requires (.NET 9 for SPT 4.0, .NET 10 for SPT 4.1)
+- A valid SPT 4.0, 4.1 or 5.0 installation
+- The .NET runtime your SPT version already requires (.NET 9 for SPT 4.0, .NET 10 for SPT 4.1 and 5.0)
 
 ## Installation
 
 ### Option 1: Download Release
-Download the latest release (`CheckMods-win-x64.exe`) from the [Releases](https://github.com/refringe/spt-check-mods/releases) page, then move it into the root of your SPT installation directory. Running it from there checks the mods in that installation.
+Download the archive for your SPT version and system from the [Releases](https://github.com/refringe/spt-check-mods/releases) page, then extract it into the root of your SPT installation directory:
+
+| SPT version | Windows | Linux |
+|---|---|---|
+| 4.0 and 4.1 | `CheckMods-SPT4-win-x64.zip` | `CheckMods-SPT4-linux-x64.tar.gz` |
+| 5.0 | `CheckMods-SPT5-win-x64.zip` | `CheckMods-SPT5-linux-x64.tar.gz` |
+
+Each archive holds the Check Mods executable (`CheckMods-win-x64.exe` or `CheckMods-linux-x64`). Running it from the root of an SPT installation checks the mods in that installation. The SPT 5.0 archives also hold the [Check Mods Export](#check-mods-export-spt-50) mod.
 
 ### Option 2: Build from Source
 ```bash
@@ -58,6 +65,28 @@ dotnet run
 dotnet run -- /path/to/spt
 ```
 
+## Check Mods Export (SPT 5.0)
+
+Check Mods normally finds your mods by scanning the mod folders on disk. The Check Mods Export mod records what SPT loaded, so Check Mods can read that list directly:
+
+- **Server mod** (`SPT_Runtime/user/mods/Refringe-CheckModsExport`): writes `server-export.json` with every server mod the SPT server loaded, each time the server starts.
+- **Client plugin** (`BepInEx/plugins/CheckModsExport`): writes `client-export.json` with every plugin BepInEx loaded, each time the game starts.
+
+When Check Mods finds an export it shows when it was made and asks whether to use it or make a fresh scan. A side with no export is scanned from disk. Mods installed since SPT last ran are not in the export, so choose a fresh scan after installing or removing mods. Check Mods always makes a fresh scan when it is not run interactively.
+
+It is installed along with Check Mods when you extract an SPT 5.0 release archive into the root of your SPT install. Start the server and the game once afterwards so each writes its export.
+
+### Fika
+
+Check Mods and the export mod work on [Fika](https://github.com/project-fika) installs.
+
+- **Each machine exports its own list.** The server mod writes its export on the machine that runs the SPT server, and the client plugin writes its export on each machine that runs the game.
+- **Players:** a player who connects to a remote server has no server mods on their own machine, so Check Mods run there only checks their client plugins.
+- **Headless client:** it is a game install like any other. Install the client plugin there and run Check Mods in that install to check its plugins.
+- **Fika mod lists:** if your Fika server config lists required or optional client mods, add `com.refringe.checkmods` to the optional list, or Fika will reject players who have the plugin.
+
+To build the export mod from source, run `Exporter/build.ps1` with the .NET 10 SDK installed. It creates `Exporter/CheckModsExport-<version>.zip`, holding both the server mod and the client plugin.
+
 ## Configuration
 
 ### Local Storage
@@ -67,7 +96,7 @@ Check Mods keeps its data under `%APPDATA%\SptCheckMods`:
 - **Ignored updates**: `%APPDATA%\SptCheckMods\ignored-updates.json`
 
 ### Supported Mod Formats
-- **Server Mods**: SPT mods with `IModMetadata` in `SPT_Runtime/user/mods` (SPT 4.1), or with `AbstractModMetadata` in `SPT/user/mods` (SPT 4.0)
+- **Server Mods**: SPT mods with `IModMetadata` in `SPT_Runtime/user/mods` (SPT 4.1 and 5.0), or with `AbstractModMetadata` in `SPT/user/mods` (SPT 4.0)
 - **Client Mods**: BepInEx plugins with `BepInPlugin` attribute in `BepInEx/plugins`
 
 ## Community Ignore List

@@ -7,6 +7,11 @@ public static class SptPaths
 {
     public const string CoreDllName = "SPTarkov.Server.Core.dll";
 
+    public const string ExportModGuid = "com.refringe.checkmods";
+
+    private const string ExportServerModFolder = "Refringe-CheckModsExport";
+    private const string ExportPluginFolder = "CheckModsExport";
+
     private static readonly string[] _serverDirectoryNames = ["SPT_Runtime", "SPT"];
 
     /// <summary>
@@ -36,5 +41,23 @@ public static class SptPaths
     public static string ServerModsDirectory(string sptPath)
     {
         return Path.Combine(ServerDirectory(sptPath), "user", "mods");
+    }
+
+    /// <summary>
+    /// Gets the file the Check Mods Export server mod writes its loaded mod list to.
+    /// </summary>
+    /// <param name="sptPath">The root of the SPT installation.</param>
+    public static string ServerExportFile(string sptPath)
+    {
+        return Path.Combine(ServerModsDirectory(sptPath), ExportServerModFolder, "server-export.json");
+    }
+
+    /// <summary>
+    /// Gets the file the Check Mods Export client plugin writes its loaded plugin list to.
+    /// </summary>
+    /// <param name="sptPath">The root of the SPT installation.</param>
+    public static string ClientExportFile(string sptPath)
+    {
+        return Path.Combine(sptPath, "BepInEx", "plugins", ExportPluginFolder, "client-export.json");
     }
 }

@@ -813,13 +813,15 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             .Select(g => g.OrderByDescending(m => SemVer.ParseOrZero(m.LocalVersion)).First())
             .ToList();
 
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine("[bold blue]Checking for mod updates...[/]");
         if (verifiedMods.Count == 0)
         {
+            AnsiConsole.MarkupLine("[grey]There are no Forge versions to compare your mods against.[/]");
+            Finale();
             return;
         }
 
-        AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine("[bold blue]Checking for mod updates...[/]");
         AnsiConsole.MarkupLine(
             "[white]This tool depends on mod authors to use and update valid version numbers. If you notice a version number in the Current Version column that is incorrect, please contact the author of the mod to have it updated. Additionally, these updates can be ignored by selecting the \"Manage ignored updates\" option at the end of the check.[/]"
         );
@@ -831,7 +833,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             .AddColumn("[white]Name[/]")
             .AddColumn("[white]Author[/]")
             .AddColumn("[white]Current Version[/]")
-            .AddColumn("[white]Latest Version[/]");
+            .AddColumn("[white]Latest Forge Version[/]");
 
         foreach (var mod in verifiedMods)
         {
@@ -844,7 +846,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             table.AddRow(
                 nameDisplay,
                 displayAuthor.EscapeMarkup(),
-                mod.LocalVersion.EscapeMarkup(),
+                FormatCurrentVersionDisplay(mod),
                 latestVersionDisplay
             );
         }
@@ -924,6 +926,11 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             AnsiConsole.Write(blockedTree);
         }
 
+        Finale();
+    }
+
+    private void Finale()
+    {
         AnsiConsole.WriteLine();
         Rule();
         AnsiConsole.WriteLine();
@@ -938,6 +945,77 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             "[white]Find an issue [italic]with this tool[/]? Find Refringe on Discord, or [link=https://github.com/refringe/spt-check-mods/issues/new]submit a bug report[/].[/]"
         );
         AnsiConsole.WriteLine();
+    }
+
+    /// <inheritdoc />
+    public bool PromptUseModExport(ModExportSnapshot snapshot)
+    {
+        var table = new Table().Border(TableBorder.Rounded).BorderColor(Color.Grey).Title("[white]Mod export found[/]");
+        table.AddColumn("List");
+        table.AddColumn(new TableColumn("Mods").RightAligned());
+        table.AddColumn("Created");
+        AddExportRow(
+            table,
+            "Server mods",
+            snapshot.Server,
+            snapshot.Server?.ServerMods.Count(m => !IsExportMod(m.Guid))
+        );
+        AddExportRow(
+            table,
+            "Client plugins",
+            snapshot.Client,
+            snapshot.Client?.Plugins.Count(p => !IsExportMod(p.Guid))
+        );
+        AnsiConsole.Write(table);
+        AnsiConsole.MarkupLine(
+            "[grey]The export lists what SPT loaded when it last ran. Mods added since then are not in it.[/]"
+        );
+
+        const string useExport = "Use the export";
+        const string manualScan = "Scan the mod folders";
+        var choice = AnsiConsole.Prompt(
+            new SelectionPrompt<string>().Title("Which mod list should be checked?").AddChoices(useExport, manualScan)
+        );
+
+        return choice == useExport;
+    }
+
+    private static bool IsExportMod(string guid)
+    {
+        return guid.Equals(SptPaths.ExportModGuid, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void AddExportRow(Table table, string label, ModExportFile? export, int? count)
+    {
+        if (export is null)
+        {
+            table.AddRow(label, "[grey]-[/]", "[grey]No export, will be scanned[/]");
+            return;
+        }
+
+        var created = export.GeneratedAt.ToLocalTime();
+        table.AddRow(
+            label,
+            count.GetValueOrDefault().ToString(),
+            $"{created:yyyy-MM-dd HH:mm} [grey]({DescribeAge(DateTimeOffset.Now - created)})[/]"
+        );
+    }
+
+    internal static string DescribeAge(TimeSpan age)
+    {
+        if (age < TimeSpan.FromMinutes(1))
+        {
+            return "just now";
+        }
+
+        var (amount, unit) = age switch
+        {
+            { TotalHours: < 1 } => ((int)age.TotalMinutes, "minute"),
+            { TotalDays: < 1 } => ((int)age.TotalHours, "hour"),
+            _ => ((int)age.TotalDays, "day"),
+        };
+
+        return $"{amount} {unit}{(amount == 1 ? string.Empty : "s")} ago";
     }
 
     /// <inheritdoc />
@@ -1115,6 +1193,12 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    internal static string FormatCurrentVersionDisplay(Mod mod)
+    {
+        var currentVersion = mod.LocalVersion.EscapeMarkup();
+        return mod.UpdateStatus == UpdateStatus.NewerInstalled ? $"[blue]{currentVersion}[/]" : currentVersion;
+    }
+
     /// <summary>
     /// Formats the version display with appropriate color coding.
     /// </summary>
@@ -1134,7 +1218,6 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             UpdateStatus.UpToDate => $"[green]{latestVersion.EscapeMarkup()}[/]",
             UpdateStatus.UpdateAvailable => $"[red]{latestVersion.EscapeMarkup()}[/]",
             UpdateStatus.UpdateBlocked => $"[darkorange]{latestVersion.EscapeMarkup()}[/]",
-            UpdateStatus.NewerInstalled => $"[blue]{latestVersion.EscapeMarkup()}[/]",
             _ => latestVersion.EscapeMarkup(),
         };
     }

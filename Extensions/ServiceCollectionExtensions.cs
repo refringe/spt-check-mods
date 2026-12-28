@@ -48,6 +48,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IIgnoredUpdateWorkflow, IgnoredUpdateWorkflow>();
         services.AddTransient<IModDependencyService, ModDependencyService>();
         services.AddTransient<IModEnrichmentService, ModEnrichmentService>();
+        services.AddTransient<IModExportReader, ModExportReader>();
         services.AddTransient<IModMatchingService, ModMatchingService>();
         services.AddTransient<IModReconciliationService, ModReconciliationService>();
         services.AddTransient<IModScannerService, ModScannerService>();

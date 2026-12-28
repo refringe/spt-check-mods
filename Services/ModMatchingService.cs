@@ -27,7 +27,7 @@ public sealed class ModMatchingService(IForgeApiService forgeApiService, ILogger
     {
         logger.LogDebug("Matching mod: {ModName} (GUID: {Guid})", mod.LocalName, mod.Guid);
 
-        // A GUID match whose mod has no SPT-compatible version, held as a fallback.
+        // A GUID match whose mod has no SPT-compatible version, used when no GUID finds a compatible one.
         ModSearchResult? incompatibleMatch = null;
 
         // Try GUID lookup first
@@ -67,6 +67,17 @@ public sealed class ModMatchingService(IForgeApiService forgeApiService, ILogger
             }
         }
 
+        if (incompatibleMatch is not null)
+        {
+            logger.LogDebug(
+                "Mod matched by GUID but has no SPT-compatible version: {ModName} -> {ApiName}",
+                mod.LocalName,
+                incompatibleMatch.Name
+            );
+            mod.UpdateFromApiMatch(incompatibleMatch);
+            return mod;
+        }
+
         // Build list of search terms to try in order of preference
         var searchTerms = BuildSearchTerms(mod);
 
@@ -97,18 +108,6 @@ public sealed class ModMatchingService(IForgeApiService forgeApiService, ILogger
             }
 
             mod.UpdateFromApiMatch(bestMatch);
-            return mod;
-        }
-
-        // Nothing compatible turned up. If a GUID matched a mod that has no SPT-compatible version, keep it as a match.
-        if (incompatibleMatch is not null)
-        {
-            logger.LogDebug(
-                "Mod matched by GUID but has no SPT-compatible version: {ModName} -> {ApiName}",
-                mod.LocalName,
-                incompatibleMatch.Name
-            );
-            mod.UpdateFromApiMatch(incompatibleMatch);
             return mod;
         }
 

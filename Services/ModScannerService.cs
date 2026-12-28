@@ -118,6 +118,72 @@ public sealed class ModScannerService(
         return mods;
     }
 
+    /// <inheritdoc />
+    public List<Mod> LoadServerMods(ModExportFile export, string sptPath)
+    {
+        var mods = export
+            .ServerMods.Where(exported => !string.IsNullOrEmpty(exported.Guid))
+            .Select(exported => new Mod
+            {
+                Guid = exported.Guid,
+                FilePath = Path.GetFullPath(Path.Combine(sptPath, exported.FilePath)),
+                IsServerMod = true,
+                LocalName = exported.Name,
+                LocalAuthor = exported.Author,
+                LocalVersion = exported.Version,
+                LocalSptVersion = exported.SptVersion,
+                LoadWarnings = ValidateModMetadata(exported.Name, exported.Author, exported.Version, exported.Guid),
+            })
+            .ToList();
+
+        logger.LogInformation("Loaded {ModCount} server mods from the export", mods.Count);
+        reporter.Status($"Loaded {mods.Count} server mods from the export.");
+        return mods;
+    }
+
+    /// <inheritdoc />
+    public List<Mod> LoadClientMods(ModExportFile export, string sptPath)
+    {
+        var pluginsDir = Path.GetFullPath(Path.Combine(sptPath, "BepInEx", "plugins"));
+        var sptDirs = _sptPluginDirectoryNames
+            .Select(name => Path.Combine(pluginsDir, name) + Path.DirectorySeparatorChar)
+            .ToList();
+
+        var plugins = export
+            .Plugins.Where(exported => !string.IsNullOrEmpty(exported.Guid))
+            .Select(exported => new PluginDll(
+                Path.GetFullPath(Path.Combine(sptPath, exported.FilePath)),
+                new BepInPluginAttribute(exported.Guid, exported.Name, exported.Version),
+                exported.AssemblyName,
+                exported.References.ToHashSet(StringComparer.OrdinalIgnoreCase)
+            ))
+            .Where(plugin =>
+                !sptDirs.Any(sptDir => plugin.DllPath.StartsWith(sptDir, StringComparison.OrdinalIgnoreCase))
+            )
+            .ToList();
+
+        List<Mod> mods = [];
+        foreach (var directoryPlugins in plugins.GroupBy(plugin => GetModDirectory(plugin.DllPath, pluginsDir)))
+        {
+            if (directoryPlugins.Key.Equals(pluginsDir, StringComparison.OrdinalIgnoreCase))
+            {
+                var loose = directoryPlugins.Select(plugin => CreateModFromBepInPlugin(plugin.Plugin, plugin.DllPath));
+                mods.AddRange(FilterDuplicateClientMods(loose.ToList()));
+                continue;
+            }
+
+            var directoryName = Path.GetFileName(directoryPlugins.Key);
+            mods.AddRange(
+                PartitionByRelatedness(directoryPlugins.ToList())
+                    .Select(group => CreateConsolidatedMod(group, directoryName))
+            );
+        }
+
+        logger.LogInformation("Loaded {ModCount} client mods from the export", mods.Count);
+        reporter.Status($"Loaded {mods.Count} client mods from the export.");
+        return mods;
+    }
+
     /// <summary>
     /// Groups DLL files by their immediate parent directory.
     /// </summary>
@@ -914,13 +980,17 @@ public sealed class ModScannerService(
 
     #region Client Mod Extraction
 
+    private static readonly string[] _sptPluginDirectoryNames = ["spt", "sptushonka"];
+
     private List<string> GetValidClientDllFiles(string pluginsPath)
     {
-        var sptDir = Path.Combine(pluginsPath, "spt");
+        var sptDirs = _sptPluginDirectoryNames
+            .Select(name => Path.Combine(pluginsPath, name) + Path.DirectorySeparatorChar)
+            .ToList();
 
         return Directory
             .GetFiles(pluginsPath, "*.dll", SearchOption.AllDirectories)
-            .Where(file => !file.StartsWith(sptDir, StringComparison.OrdinalIgnoreCase))
+            .Where(file => !sptDirs.Any(sptDir => file.StartsWith(sptDir, StringComparison.OrdinalIgnoreCase)))
             .Where(file => new FileInfo(file).Length <= _options.MaxDllSizeBytes)
             .ToList();
     }

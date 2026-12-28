@@ -90,6 +90,22 @@ public sealed class ModMatchingServiceTests
     }
 
     [Fact]
+    public async Task Keeps_a_guid_match_with_no_compatible_version_over_a_similar_name()
+    {
+        var api = new FakeForgeApiService
+        {
+            OnGetModByGuid = _ => new NoCompatibleVersion(Match(2314, "Better Backpacks", "better-backpacks")),
+            OnSearch = _ => new List<ModSearchResult> { Match(2369, "Jero Backpack", "jero-backpack") },
+        };
+        var mod = ClientMod("com.refringe.betterbackpacks", "BetterBackpacks");
+
+        await CreateService(api).MatchModsAsync([mod], SptVersion);
+
+        Assert.True(mod.IsMatched);
+        Assert.Equal(2314, mod.ApiModId);
+    }
+
+    [Fact]
     public async Task Marks_a_mod_unmatched_when_nothing_matches()
     {
         var api = new FakeForgeApiService

@@ -1,3 +1,5 @@
+using CheckMods.Utils;
+
 namespace CheckMods.Models;
 
 /// <summary>
@@ -82,7 +84,7 @@ public sealed class Mod
     #region Version Information (populated during version enrichment)
 
     /// <summary>
-    /// The latest SPT-compatible version available on Forge.
+    /// The latest SPT-compatible version on Forge, or the latest of any version when none is SPT-compatible.
     /// </summary>
     public string? LatestVersion { get; private set; }
 
@@ -238,6 +240,23 @@ public sealed class Mod
     {
         IncompatibilityReason = incompatible.Reason;
         UpdateStatus = UpdateStatus.Incompatible;
+    }
+
+    /// <summary>
+    /// Fills a missing latest version from the newest version the Forge lists for any SPT version.
+    /// </summary>
+    public void UpdateFromNewestForgeVersion()
+    {
+        if (LatestVersion is not null || ApiVersions is null || ApiVersions.Count == 0)
+        {
+            return;
+        }
+
+        LatestVersion = ApiVersions.Select(v => v.Version).MaxBy(SemVer.ParseOrZero);
+        if (SemVer.ParseOrZero(LocalVersion) > SemVer.ParseOrZero(LatestVersion))
+        {
+            UpdateStatus = UpdateStatus.NewerInstalled;
+        }
     }
 
     /// <summary>

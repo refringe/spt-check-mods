@@ -208,6 +208,31 @@ public sealed class ModUpdateMethodsTests
     }
 
     [Fact]
+    public void UpdateFromNewestForgeVersion_marks_a_newer_install_when_no_version_is_compatible()
+    {
+        var mod = NewMod(version: "3.0.0");
+        mod.UpdateFromApiMatch(ApiResult(versions: [ApiVersion("2.0.0"), ApiVersion("2.1.0"), ApiVersion("1.9.0")]));
+
+        mod.UpdateFromNewestForgeVersion();
+
+        Assert.Equal("2.1.0", mod.LatestVersion);
+        Assert.Equal(UpdateStatus.NewerInstalled, mod.UpdateStatus);
+    }
+
+    [Fact]
+    public void UpdateFromNewestForgeVersion_keeps_a_latest_version_already_set()
+    {
+        var mod = NewMod(version: "3.0.0");
+        mod.UpdateFromApiMatch(ApiResult(versions: [ApiVersion("2.1.0")]));
+        mod.UpdateFromUpToDate(new UpToDateMod(null, 2471, "com.author.coolmod", "Cool Mod", "3.0.0", null));
+
+        mod.UpdateFromNewestForgeVersion();
+
+        Assert.Equal("3.0.0", mod.LatestVersion);
+        Assert.Equal(UpdateStatus.UpToDate, mod.UpdateStatus);
+    }
+
+    [Fact]
     public void UpdateFromIncompatible_sets_reason_and_status()
     {
         var mod = NewMod();
