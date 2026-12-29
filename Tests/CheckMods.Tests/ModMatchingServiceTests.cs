@@ -174,6 +174,19 @@ public sealed class ModMatchingServiceTests
     }
 
     [Fact]
+    public async Task A_rate_limit_stop_is_not_treated_as_a_per_mod_failure()
+    {
+        var retryAt = DateTimeOffset.UtcNow.AddHours(1);
+        var api = new FakeForgeApiService { OnGetModByGuid = _ => throw new ForgeRateLimitedException(retryAt) };
+
+        var exception = await Assert.ThrowsAsync<ForgeRateLimitedException>(() =>
+            CreateService(api).MatchModsAsync([ClientMod("com.a.one"), ClientMod("com.a.two")], SptVersion)
+        );
+
+        Assert.Equal(retryAt, exception.RetryAt);
+    }
+
+    [Fact]
     public async Task Isolates_a_single_failure_and_matches_the_rest()
     {
         var api = new FakeForgeApiService

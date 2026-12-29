@@ -20,6 +20,7 @@ public sealed partial class ForgeApiService(
     HttpClient httpClient,
     IRateLimitService rateLimitService,
     IMemoryCache cache,
+    IForgeResponseCache responseCache,
     IOptions<ForgeApiOptions> options,
     ILogger<ForgeApiService> logger
 ) : IForgeApiService
@@ -68,11 +69,33 @@ public sealed partial class ForgeApiService(
     private sealed record CachedGuidLookup(ModSearchResult? Mod);
 
     /// <summary>
-    /// Builds the cache key for a GUID lookup.
+    /// A cached update check for one mod version: the category the Forge placed it in, or none.
     /// </summary>
+    private sealed record CachedModUpdate(
+        SafeToUpdateMod? SafeToUpdate,
+        BlockedUpdateMod? Blocked,
+        UpToDateMod? UpToDate,
+        IncompatibleMod? Incompatible
+    );
+
+    /// <summary>
+    /// Cached dependencies of one mod version, or null when the Forge did not resolve the version.
+    /// </summary>
+    private sealed record CachedDependencies(List<ModDependency>? Dependencies);
+
     private static string GuidCacheKey(string modGuid)
     {
-        return $"guid:{modGuid.ToLowerInvariant()}";
+        return $"guid:{modGuid}";
+    }
+
+    private static string UpdateCacheKey(int modId, string version, SemanticVersioning.Version sptVersion)
+    {
+        return $"update:{sptVersion}:{modId}:{version}";
+    }
+
+    private static string DependenciesCacheKey(string identifier, string version, SemanticVersioning.Version sptVersion)
+    {
+        return $"dependencies:{sptVersion}:{identifier}:{version}";
     }
 
     /// <summary>
@@ -81,12 +104,23 @@ public sealed partial class ForgeApiService(
     /// </summary>
     /// <param name="url">The request URL, which doubles as the cache key.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
-    private async Task<CachedResponse> GetJsonAsync(string url, CancellationToken cancellationToken)
+    /// <param name="keepBetweenRuns">Whether a successful response is also kept for later runs.</param>
+    private async Task<CachedResponse> GetJsonAsync(
+        string url,
+        CancellationToken cancellationToken,
+        bool keepBetweenRuns = false
+    )
     {
         if (cache.TryGetValue(url, out CachedResponse? cached) && cached is not null)
         {
             logger.LogDebug("Cache hit: GET {Url}", url);
             return cached;
+        }
+
+        if (keepBetweenRuns && responseCache.TryGet($"url:{url}", out CachedResponse? saved) && saved is not null)
+        {
+            logger.LogDebug("Saved answer used: GET {Url}", url);
+            return saved;
         }
 
         logger.LogDebug("API Request: GET {Url}", url);
@@ -103,6 +137,11 @@ public sealed partial class ForgeApiService(
         if (result.IsSuccessStatusCode || statusCode == HttpStatusCode.NotFound)
         {
             cache.Set(url, result, _cacheEntryOptions);
+        }
+
+        if (keepBetweenRuns && result.IsSuccessStatusCode)
+        {
+            responseCache.Set($"url:{url}", result);
         }
 
         return result;
@@ -158,7 +197,7 @@ public sealed partial class ForgeApiService(
             var escapedVersion = Uri.EscapeDataString(sptVersion);
             var url = $"{_options.BaseUrl}spt/versions?filter[spt_version]={escapedVersion}";
 
-            var response = await GetJsonAsync(url, cancellationToken);
+            var response = await GetJsonAsync(url, cancellationToken, keepBetweenRuns: true);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -207,7 +246,7 @@ public sealed partial class ForgeApiService(
         {
             var url = $"{_options.BaseUrl}spt/versions?sort=-version&per_page=15";
 
-            var response = await GetJsonAsync(url, cancellationToken);
+            var response = await GetJsonAsync(url, cancellationToken, keepBetweenRuns: true);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -292,7 +331,7 @@ public sealed partial class ForgeApiService(
         {
             var url = $"{_options.BaseUrl}mod/{modId}?include=versions,source_code_links";
 
-            var response = await GetJsonAsync(url, cancellationToken);
+            var response = await GetJsonAsync(url, cancellationToken, keepBetweenRuns: true);
 
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
@@ -354,9 +393,9 @@ public sealed partial class ForgeApiService(
             return new NotFound();
         }
 
-        if (cache.TryGetValue(GuidCacheKey(modGuid), out CachedGuidLookup? prefetched) && prefetched is not null)
+        if (responseCache.TryGet(GuidCacheKey(modGuid), out CachedGuidLookup? prefetched) && prefetched is not null)
         {
-            logger.LogDebug("Prefetched GUID lookup used: {ModGuid}", modGuid);
+            logger.LogDebug("Stored GUID lookup used: {ModGuid}", modGuid);
             return prefetched.Mod is null ? new NotFound() : ClassifyGuidMatch(prefetched.Mod, sptVersion);
         }
 
@@ -375,12 +414,15 @@ public sealed partial class ForgeApiService(
 
             var apiResponse = JsonSerializer.Deserialize<ModSearchApiResponse>(response.Body, _jsonOptions);
 
-            if (apiResponse is not { Success: true, Data.Count: > 0 })
+            if (apiResponse is not { Success: true, Data: not null })
             {
                 return new NotFound();
             }
 
-            return ClassifyGuidMatch(apiResponse.Data[0], sptVersion);
+            var match = apiResponse.Data.FirstOrDefault();
+            responseCache.Set(GuidCacheKey(modGuid), new CachedGuidLookup(match));
+
+            return match is null ? new NotFound() : ClassifyGuidMatch(match, sptVersion);
         }
         catch (HttpRequestException ex)
         {
@@ -423,7 +465,7 @@ public sealed partial class ForgeApiService(
         var pendingGuids = modGuids
             .Where(guid => !string.IsNullOrWhiteSpace(guid) && !guid.Contains(','))
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(guid => !cache.TryGetValue(GuidCacheKey(guid), out _))
+            .Where(guid => !responseCache.TryGet<CachedGuidLookup>(GuidCacheKey(guid), out _))
             .ToList();
 
         if (pendingGuids.Count == 0)
@@ -471,11 +513,7 @@ public sealed partial class ForgeApiService(
 
             foreach (var guid in chunk)
             {
-                cache.Set(
-                    GuidCacheKey(guid),
-                    new CachedGuidLookup(modsByGuid.GetValueOrDefault(guid)),
-                    _cacheEntryOptions
-                );
+                responseCache.Set(GuidCacheKey(guid), new CachedGuidLookup(modsByGuid.GetValueOrDefault(guid)));
             }
         }
         catch (HttpRequestException ex)
@@ -506,7 +544,7 @@ public sealed partial class ForgeApiService(
             var url =
                 $"{_options.BaseUrl}mods?query={Uri.EscapeDataString(searchQuery)}&filter[spt_version]={sptVersion}&include=versions,source_code_links&per_page=50";
 
-            var response = await GetJsonAsync(url, cancellationToken);
+            var response = await GetJsonAsync(url, cancellationToken, keepBetweenRuns: true);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -540,33 +578,63 @@ public sealed partial class ForgeApiService(
         CancellationToken cancellationToken = default
     )
     {
-        var modList = modUpdates.ToList();
+        var modList = modUpdates.Distinct().ToList();
         if (modList.Count == 0)
         {
             return new NotFound();
         }
 
-        // When the whole batch fits in one request, call it directly and return its result.
-        if (modList.Count <= MaxModsPerUpdateRequest)
-        {
-            return await GetModUpdatesChunkAsync(modList, sptVersion, cancellationToken);
-        }
-
-        // Split larger batches into chunks and dispatch them concurrently.
-        var chunkResults = await Task.WhenAll(
-            modList
-                .Chunk(MaxModsPerUpdateRequest)
-                .Select(chunk => GetModUpdatesChunkAsync(chunk, sptVersion, cancellationToken))
-        );
-
-        // Combine results across chunks.
         var safeToUpdate = new List<SafeToUpdateMod>();
         var blocked = new List<BlockedUpdateMod>();
         var upToDate = new List<UpToDateMod>();
         var incompatible = new List<IncompatibleMod>();
         var anyData = false;
 
-        foreach (var chunkResult in chunkResults)
+        void Collect(CachedModUpdate update)
+        {
+            if (update.SafeToUpdate is not null)
+            {
+                safeToUpdate.Add(update.SafeToUpdate);
+            }
+
+            if (update.Blocked is not null)
+            {
+                blocked.Add(update.Blocked);
+            }
+
+            if (update.UpToDate is not null)
+            {
+                upToDate.Add(update.UpToDate);
+            }
+
+            if (update.Incompatible is not null)
+            {
+                incompatible.Add(update.Incompatible);
+            }
+        }
+
+        // Mods with a stored answer are left out of the request.
+        var pendingMods = new List<(int ModId, string CurrentVersion)>();
+        foreach (var mod in modList)
+        {
+            var key = UpdateCacheKey(mod.ModId, mod.CurrentVersion, sptVersion);
+            if (responseCache.TryGet(key, out CachedModUpdate? stored) && stored is not null)
+            {
+                Collect(stored);
+                anyData = true;
+            }
+            else
+            {
+                pendingMods.Add(mod);
+            }
+        }
+
+        var chunks = pendingMods.Chunk(MaxModsPerUpdateRequest).ToList();
+        var chunkResults = await Task.WhenAll(
+            chunks.Select(chunk => GetModUpdatesChunkAsync(chunk, sptVersion, cancellationToken))
+        );
+
+        foreach (var (chunk, chunkResult) in chunks.Zip(chunkResults))
         {
             // A single chunk error fails the whole call.
             if (chunkResult.TryPickT2(out var error, out _))
@@ -584,24 +652,16 @@ public sealed partial class ForgeApiService(
             }
 
             anyData = true;
-            if (data.SafeToUpdate is not null)
+            foreach (var mod in chunk)
             {
-                safeToUpdate.AddRange(data.SafeToUpdate);
-            }
-
-            if (data.Blocked is not null)
-            {
-                blocked.AddRange(data.Blocked);
-            }
-
-            if (data.UpToDate is not null)
-            {
-                upToDate.AddRange(data.UpToDate);
-            }
-
-            if (data.Incompatible is not null)
-            {
-                incompatible.AddRange(data.Incompatible);
+                var update = new CachedModUpdate(
+                    data.SafeToUpdate?.FirstOrDefault(u => u.ModId == mod.ModId),
+                    data.Blocked?.FirstOrDefault(u => u.ModId == mod.ModId),
+                    data.UpToDate?.FirstOrDefault(u => u.ModId == mod.ModId),
+                    data.Incompatible?.FirstOrDefault(u => u.ModId == mod.ModId)
+                );
+                responseCache.Set(UpdateCacheKey(mod.ModId, mod.CurrentVersion, sptVersion), update);
+                Collect(update);
             }
         }
 
@@ -671,19 +731,27 @@ public sealed partial class ForgeApiService(
     {
         var dependenciesByPair = new Dictionary<string, List<ModDependency>>(StringComparer.OrdinalIgnoreCase);
 
-        var modList = modVersions.Distinct().ToList();
-        if (modList.Count == 0)
+        // Pairs with a stored answer are left out of the request.
+        var pendingPairs = new List<(string Identifier, string Version)>();
+        foreach (var pair in modVersions.Distinct())
         {
-            return dependenciesByPair;
+            var key = DependenciesCacheKey(pair.Identifier, pair.Version, sptVersion);
+            if (!responseCache.TryGet(key, out CachedDependencies? stored) || stored is null)
+            {
+                pendingPairs.Add(pair);
+            }
+            else if (stored.Dependencies is not null)
+            {
+                dependenciesByPair[$"{pair.Identifier}:{pair.Version}"] = stored.Dependencies;
+            }
         }
 
+        var chunks = pendingPairs.Chunk(MaxModsPerDependenciesRequest).ToList();
         var chunkResults = await Task.WhenAll(
-            modList
-                .Chunk(MaxModsPerDependenciesRequest)
-                .Select(chunk => GetModDependenciesChunkAsync(chunk, sptVersion, cancellationToken))
+            chunks.Select(chunk => GetModDependenciesChunkAsync(chunk, sptVersion, cancellationToken))
         );
 
-        foreach (var chunkResult in chunkResults)
+        foreach (var (chunk, chunkResult) in chunks.Zip(chunkResults))
         {
             // A single chunk error fails the whole call.
             if (chunkResult.TryPickT1(out var error, out var chunkData))
@@ -695,9 +763,19 @@ public sealed partial class ForgeApiService(
                 return error;
             }
 
-            foreach (var (pair, dependencies) in chunkData)
+            var resolved = new Dictionary<string, List<ModDependency>>(chunkData, StringComparer.OrdinalIgnoreCase);
+            foreach (var (identifier, version) in chunk)
             {
-                dependenciesByPair[pair] = dependencies;
+                var dependencies = resolved.GetValueOrDefault($"{identifier}:{version}");
+                responseCache.Set(
+                    DependenciesCacheKey(identifier, version, sptVersion),
+                    new CachedDependencies(dependencies)
+                );
+
+                if (dependencies is not null)
+                {
+                    dependenciesByPair[$"{identifier}:{version}"] = dependencies;
+                }
             }
         }
 

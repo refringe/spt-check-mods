@@ -21,6 +21,8 @@ public sealed class ApplicationService(
     IUpdateCheckService updateCheckService,
     IIgnoredUpdateStore ignoredUpdateStore,
     IRemoteIgnoreFileClient remoteIgnoreFileClient,
+    IRateLimitService rateLimitService,
+    IForgeResponseCache responseCache,
     IModCheckReporter reporter,
     ILogger<ApplicationService> logger
 ) : IApplicationService
@@ -41,6 +43,8 @@ public sealed class ApplicationService(
             RemoveLegacyApiKeyFile();
 
             logger.LogDebug("Validating SPT path");
+            rateLimitService.OnPaused = reporter.RequestPause;
+
             var sptPath = GetValidatedSptPath(args);
             if (sptPath is null)
             {
@@ -49,6 +53,8 @@ public sealed class ApplicationService(
             }
 
             logger.LogInformation("Using SPT path: {SptPath}", sptPath);
+
+            ChooseSavedOrFreshForgeResults();
 
             logger.LogDebug("Validating SPT installation");
             var sptVersion = await ValidateSptInstallationAsync(sptPath, cancellationToken);
@@ -125,13 +131,50 @@ public sealed class ApplicationService(
             logger.LogInformation("Operation was cancelled");
             reporter.Warning("Operation cancelled.");
         }
+        catch (ForgeRateLimitedException ex)
+        {
+            logger.LogWarning("Stopped: the Forge is rate limiting requests until {RetryAt:u}", ex.RetryAt);
+            reporter.RateLimited(ex.RetryAt);
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Error during mod check workflow");
             reporter.Exception(ex);
         }
+        finally
+        {
+            responseCache.Save();
+        }
 
         return [];
+    }
+
+    /// <summary>
+    /// Asks whether Forge results saved by an earlier run should be used, using them when input is non-interactive.
+    /// </summary>
+    private void ChooseSavedOrFreshForgeResults()
+    {
+        if (responseCache.GetSavedSummary() is not { } summary)
+        {
+            return;
+        }
+
+        if (Console.IsInputRedirected)
+        {
+            responseCache.UseSaved = true;
+            reporter.Status("Using Forge results saved by an earlier run.");
+        }
+        else
+        {
+            responseCache.UseSaved = reporter.PromptUseSavedForgeResults(summary);
+        }
+
+        logger.LogInformation(
+            "{Choice} Forge results ({Count} saved, oldest from {OldestSavedAt:u})",
+            responseCache.UseSaved ? "Using saved" : "Fetching fresh",
+            summary.Count,
+            summary.OldestSavedAt
+        );
     }
 
     /// <summary>
@@ -287,6 +330,10 @@ public sealed class ApplicationService(
             result = await updateCheckService.CheckAsync(sptVersion, cancellationToken);
         }
         catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (ForgeRateLimitedException)
         {
             throw;
         }

@@ -218,6 +218,10 @@ public sealed class ModMatchingService(IForgeApiService forgeApiService, ILogger
             {
                 throw;
             }
+            catch (ForgeRateLimitedException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 // Isolate per-mod failures: mark this mod unmatched and record the failure.

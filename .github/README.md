@@ -16,6 +16,8 @@ A .NET 9 console application that validates Single Player Tarkov (SPT) mod compa
 - **Dismissable Update Prompts**: Lets you ignore false-positive "update available" prompts for mods whose files are already current, with an optional shared community list
 - **SPT Update Checking**: Notifies you when a new SPT version is available
 - **Self-Update Checking**: Notifies you when a newer version of Check Mods is available
+- **Saved Forge Results**: Keeps the Forge's answers for 120 minutes and asks whether to use them or fetch fresh ones on the next run
+- **Forge Request Limits**: Batches its lookups and paces itself to stay within the Forge's limits of 100 requests a minute and 2,500 a day
 
 ## Requirements
 
@@ -94,6 +96,8 @@ Check Mods keeps its data under `%APPDATA%\SptCheckMods`:
 
 - **Logs**: `%APPDATA%\SptCheckMods\logs\checkmod.log`
 - **Ignored updates**: `%APPDATA%\SptCheckMods\ignored-updates.json`
+- **Saved Forge results**: `%APPDATA%\SptCheckMods\forge-cache.json`
+- **Forge request history**: `%APPDATA%\SptCheckMods\forge-requests.log`
 
 ### Supported Mod Formats
 - **Server Mods**: SPT mods with `IModMetadata` in `SPT_Runtime/user/mods` (SPT 4.1 and 5.0), or with `AbstractModMetadata` in `SPT/user/mods` (SPT 4.0)

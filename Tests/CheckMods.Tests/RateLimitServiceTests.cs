@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using CheckMods.Configuration;
+using CheckMods.Models;
 using CheckMods.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -27,6 +28,7 @@ public sealed class RateLimitServiceTests
             BaseDelayMs = 1,
             MaxDelayMs = 5,
             RequestTimeoutSeconds = 30,
+            RequestHistoryFilePath = null,
         };
 
         return new RateLimitService(Options.Create(options), NullLogger<RateLimitService>.Instance);
@@ -140,6 +142,84 @@ public sealed class RateLimitServiceTests
 
         Assert.Equal(HttpStatusCode.OK, result.StatusCode);
         Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public async Task Pauses_and_announces_it_once_the_minute_allowance_is_used()
+    {
+        var options = new RateLimitOptions
+        {
+            MaxBurst = 1000,
+            RefillTokensPerPeriod = 1000,
+            RefillPeriodMs = 1,
+            MaxRequestsPerMinute = 2,
+            MinAnnouncedPauseSeconds = 0,
+            RequestHistoryFilePath = null,
+        };
+        using var service = new RateLimitService(Options.Create(options), NullLogger<RateLimitService>.Instance);
+        using var cancellation = new CancellationTokenSource();
+        List<TimeSpan> pauses = [];
+        service.OnPaused = wait =>
+        {
+            pauses.Add(wait);
+            cancellation.Cancel();
+        };
+        var calls = 0;
+        Task<HttpResponseMessage> Request()
+        {
+            calls++;
+            return Task.FromResult(Response(HttpStatusCode.OK));
+        }
+
+        await service.ExecuteWithRetryAsync(Request, cancellation.Token);
+        await service.ExecuteWithRetryAsync(Request, cancellation.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.ExecuteWithRetryAsync(Request, cancellation.Token)
+        );
+
+        Assert.Equal(2, calls);
+        Assert.InRange(Assert.Single(pauses), TimeSpan.FromSeconds(55), TimeSpan.FromSeconds(60));
+    }
+
+    [Fact]
+    public async Task Stops_without_waiting_when_the_rate_limit_wait_is_too_long()
+    {
+        using var service = CreateService();
+        var calls = 0;
+        var before = DateTimeOffset.UtcNow;
+
+        var exception = await Assert.ThrowsAsync<ForgeRateLimitedException>(() =>
+            service.ExecuteWithRetryAsync(() =>
+            {
+                calls++;
+                return Task.FromResult(Response(HttpStatusCode.TooManyRequests, TimeSpan.FromHours(1)));
+            })
+        );
+
+        Assert.Equal(1, calls);
+        Assert.InRange(exception.RetryAt, before.AddMinutes(59), before.AddMinutes(61));
+    }
+
+    [Fact]
+    public async Task Refuses_further_requests_while_the_long_rate_limit_wait_lasts()
+    {
+        using var service = CreateService();
+        await Assert.ThrowsAsync<ForgeRateLimitedException>(() =>
+            service.ExecuteWithRetryAsync(() =>
+                Task.FromResult(Response(HttpStatusCode.TooManyRequests, TimeSpan.FromHours(1)))
+            )
+        );
+        var calls = 0;
+
+        await Assert.ThrowsAsync<ForgeRateLimitedException>(() =>
+            service.ExecuteWithRetryAsync(() =>
+            {
+                calls++;
+                return Task.FromResult(Response(HttpStatusCode.OK));
+            })
+        );
+
+        Assert.Equal(0, calls);
     }
 
     [Fact]

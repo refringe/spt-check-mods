@@ -309,6 +309,95 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     }
 
     /// <inheritdoc />
+    public bool PromptUseSavedForgeResults(ForgeCacheSummary summary)
+    {
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine("[bold blue]Saved Forge results found...[/]");
+        foreach (var line in FormatSavedResultsNotice(summary, DateTimeOffset.UtcNow))
+        {
+            AnsiConsole.MarkupLine($"[grey]{line.EscapeMarkup()}[/]");
+        }
+
+        const string useSaved = "Use the saved results";
+        const string fetchFresh = "Fetch fresh results";
+        var choice = AnsiConsole.Prompt(
+            new SelectionPrompt<string>().Title("Which Forge results should be used?").AddChoices(useSaved, fetchFresh)
+        );
+
+        AnsiConsole.MarkupLine($"[grey]{choice}.[/]");
+        AnsiConsole.WriteLine();
+        AnsiConsole.Write(new Rule().RuleStyle("grey"));
+        AnsiConsole.WriteLine();
+
+        return choice == useSaved;
+    }
+
+    /// <summary>
+    /// Builds the lines explaining how old the saved Forge results are and what fetching fresh ones costs.
+    /// </summary>
+    /// <param name="summary">The saved results on offer.</param>
+    /// <param name="now">The current time.</param>
+    internal static IReadOnlyList<string> FormatSavedResultsNotice(ForgeCacheSummary summary, DateTimeOffset now)
+    {
+        var ageMinutes = Math.Max(1, (int)Math.Round((now - summary.OldestSavedAt).TotalMinutes));
+        var age = ageMinutes == 1 ? "the last minute" : $"the last {ageMinutes} minutes";
+        var lifetimeMinutes = (int)Math.Round(summary.Lifetime.TotalMinutes);
+
+        return
+        [
+            $"Check Mods saved the Forge's answers within {age} and keeps them for {lifetimeMinutes} minutes.",
+            "Saved results do not show mod versions published since they were saved.",
+            "Fetching fresh results uses up your Forge request allowance faster, which is limited per minute and per day.",
+        ];
+    }
+
+    /// <inheritdoc />
+    public void RequestPause(TimeSpan wait)
+    {
+        var seconds = (int)Math.Ceiling(wait.TotalSeconds);
+        AnsiConsole.MarkupLine(
+            $"[grey]Pausing for about {seconds} seconds to stay within the Forge's request limit...[/]"
+        );
+    }
+
+    /// <inheritdoc />
+    public void RateLimited(DateTimeOffset retryAt)
+    {
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine("[red]The Forge's request limit has been reached, so Check Mods cannot continue.[/]");
+        AnsiConsole.MarkupLine($"[yellow]{FormatRetryAdvice(retryAt, DateTimeOffset.Now).EscapeMarkup()}[/]");
+        AnsiConsole.WriteLine();
+    }
+
+    /// <summary>
+    /// Builds the sentence telling the user how long to wait and the local time to try again from.
+    /// </summary>
+    /// <param name="retryAt">The time from which the Forge accepts requests again.</param>
+    /// <param name="now">The current time.</param>
+    internal static string FormatRetryAdvice(DateTimeOffset retryAt, DateTimeOffset now)
+    {
+        var totalMinutes = Math.Max(1, (int)Math.Ceiling((retryAt - now).TotalMinutes));
+        var hours = totalMinutes / 60;
+        var minutes = totalMinutes % 60;
+
+        List<string> parts = [];
+        if (hours > 0)
+        {
+            parts.Add(hours == 1 ? "1 hour" : $"{hours} hours");
+        }
+
+        if (minutes > 0)
+        {
+            parts.Add(minutes == 1 ? "1 minute" : $"{minutes} minutes");
+        }
+
+        var localRetryAt = retryAt.ToOffset(now.Offset);
+        var retryTime = localRetryAt.Date == now.Date ? $"{localRetryAt:t}" : $"{localRetryAt:g}";
+
+        return $"Try again in about {string.Join(" and ", parts)} (after {retryTime}).";
+    }
+
+    /// <inheritdoc />
     public void Exception(Exception ex)
     {
         AnsiConsole.WriteException(ex, ExceptionFormats.ShortenPaths);

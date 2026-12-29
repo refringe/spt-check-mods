@@ -17,7 +17,20 @@ public sealed class ForgeApiServiceTests
 {
     private static readonly SemanticVersioning.Version SptVersion = new("3.0.0");
 
-    private static ForgeApiService CreateService(Func<HttpRequestMessage, HttpResponseMessage> responder)
+    private static ForgeResponseCache InMemoryResponseCache()
+    {
+        return new ForgeResponseCache(
+            null,
+            TimeSpan.FromMinutes(120),
+            TimeProvider.System,
+            NullLogger<ForgeResponseCache>.Instance
+        );
+    }
+
+    private static ForgeApiService CreateService(
+        Func<HttpRequestMessage, HttpResponseMessage> responder,
+        ForgeResponseCache? responseCache = null
+    )
     {
         var httpClient = new HttpClient(new StubHandler(responder));
         var cache = new MemoryCache(new MemoryCacheOptions());
@@ -27,6 +40,7 @@ public sealed class ForgeApiServiceTests
             httpClient,
             new PassThroughRateLimitService(),
             cache,
+            responseCache ?? InMemoryResponseCache(),
             options,
             NullLogger<ForgeApiService>.Instance
         );
@@ -316,6 +330,187 @@ public sealed class ForgeApiServiceTests
         Assert.Equal(1, found.AsT0.Id);
     }
 
+    private sealed class SavedRuns : IDisposable
+    {
+        private readonly string _directory = TempWorkspace.CreateDirectory("checkmods-cache");
+
+        public List<string> Queries { get; } = [];
+
+        public ForgeResponseCache NewRunCache(bool useSaved = true)
+        {
+            return new ForgeResponseCache(
+                Path.Combine(_directory, "forge-cache.json"),
+                TimeSpan.FromMinutes(120),
+                TimeProvider.System,
+                NullLogger<ForgeResponseCache>.Instance
+            )
+            {
+                UseSaved = useSaved,
+            };
+        }
+
+        public string Record(HttpRequestMessage request)
+        {
+            var query = Uri.UnescapeDataString(request.RequestUri!.Query);
+            lock (Queries)
+            {
+                Queries.Add(query);
+            }
+
+            return query;
+        }
+
+        public void Dispose()
+        {
+            TempWorkspace.SafeDelete(_directory);
+        }
+    }
+
+    private static string EchoGuids(string query)
+    {
+        var guids = query.Split("filter[guid]=")[1].Split('&')[0].Split(',');
+        return GuidModsJson(guids.Select((guid, index) => GuidModJson(index + 1, guid)).ToArray());
+    }
+
+    private static string EchoUpToDate(string query)
+    {
+        var ids = query.Split("mods=")[1].Split('&')[0].Split(',').Select(pair => int.Parse(pair.Split(':')[0]));
+        return UpToDateJson(ids.ToArray());
+    }
+
+    private static string EchoDependencies(string query)
+    {
+        var pairs = query.Split("mods=")[1].Split('&')[0].Split(',');
+        var entries = string.Join(",", pairs.Select(pair => $"\"{pair}\":[]"));
+        return $"{{\"success\":true,\"data\":{{{entries}}}}}";
+    }
+
+    [Fact]
+    public async Task A_later_run_only_looks_up_guids_it_has_no_saved_answer_for()
+    {
+        using var runs = new SavedRuns();
+        var firstCache = runs.NewRunCache();
+        await CreateService(request => Ok(EchoGuids(runs.Record(request))), firstCache)
+            .PrefetchModsByGuidAsync(["com.a.one", "com.a.two"]);
+        firstCache.Save();
+
+        var secondRun = CreateService(request => Ok(EchoGuids(runs.Record(request))), runs.NewRunCache());
+        await secondRun.PrefetchModsByGuidAsync(["com.a.new", "com.a.one", "com.a.two"]);
+        var saved = await secondRun.GetModByGuidAsync("com.a.two", SptVersion);
+
+        Assert.Equal(2, runs.Queries.Count);
+        Assert.Contains("filter[guid]=com.a.new&", runs.Queries[1]);
+        Assert.Equal(2, saved.AsT0.Id);
+    }
+
+    [Fact]
+    public async Task A_later_run_only_checks_updates_for_mods_it_has_no_saved_answer_for()
+    {
+        using var runs = new SavedRuns();
+        var firstCache = runs.NewRunCache();
+        await CreateService(request => Ok(EchoUpToDate(runs.Record(request))), firstCache)
+            .GetModUpdatesAsync(Mods(1, 2), SptVersion);
+        firstCache.Save();
+
+        var result = await CreateService(request => Ok(EchoUpToDate(runs.Record(request))), runs.NewRunCache())
+            .GetModUpdatesAsync(Mods(3, 1, 2), SptVersion);
+
+        Assert.Equal(2, runs.Queries.Count);
+        Assert.Contains("mods=3:1.0.0&", runs.Queries[1]);
+        Assert.Equal([1, 2, 3], result.AsT0.UpToDate!.Select(mod => mod.ModId).Order());
+    }
+
+    [Fact]
+    public async Task A_new_version_of_a_mod_is_not_answered_from_the_old_versions_saved_update()
+    {
+        using var runs = new SavedRuns();
+        var firstCache = runs.NewRunCache();
+        await CreateService(request => Ok(EchoUpToDate(runs.Record(request))), firstCache)
+            .GetModUpdatesAsync([(1, "1.0.0")], SptVersion);
+        firstCache.Save();
+
+        await CreateService(request => Ok(EchoUpToDate(runs.Record(request))), runs.NewRunCache())
+            .GetModUpdatesAsync([(1, "1.1.0")], SptVersion);
+
+        Assert.Equal(2, runs.Queries.Count);
+        Assert.Contains("mods=1:1.1.0&", runs.Queries[1]);
+    }
+
+    [Fact]
+    public async Task A_later_run_only_fetches_dependencies_it_has_no_saved_answer_for()
+    {
+        using var runs = new SavedRuns();
+        var firstCache = runs.NewRunCache();
+        await CreateService(request => Ok(EchoDependencies(runs.Record(request))), firstCache)
+            .GetModDependenciesAsync([("1", "1.0.0"), ("2", "1.0.0")], SptVersion);
+        firstCache.Save();
+
+        var result = await CreateService(request => Ok(EchoDependencies(runs.Record(request))), runs.NewRunCache())
+            .GetModDependenciesAsync([("3", "1.0.0"), ("1", "1.0.0"), ("2", "1.0.0")], SptVersion);
+
+        Assert.Equal(2, runs.Queries.Count);
+        Assert.Contains("mods=3:1.0.0&", runs.Queries[1]);
+        Assert.Equal(["1:1.0.0", "2:1.0.0", "3:1.0.0"], result.AsT0.Keys.Order());
+    }
+
+    [Fact]
+    public async Task A_saved_unresolved_dependency_pair_stays_left_out()
+    {
+        using var runs = new SavedRuns();
+        var firstCache = runs.NewRunCache();
+        await CreateService(_ => Ok("{\"success\":true,\"data\":{}}"), firstCache)
+            .GetModDependenciesAsync([("1", "9.9.9")], SptVersion);
+        firstCache.Save();
+
+        var result = await CreateService(
+                _ => throw new InvalidOperationException("no request expected"),
+                runs.NewRunCache()
+            )
+            .GetModDependenciesAsync([("1", "9.9.9")], SptVersion);
+
+        Assert.Empty(result.AsT0);
+    }
+
+    [Fact]
+    public async Task Fetching_fresh_results_ignores_saved_answers_and_replaces_them()
+    {
+        using var runs = new SavedRuns();
+        var firstCache = runs.NewRunCache();
+        await CreateService(request => Ok(EchoGuids(runs.Record(request))), firstCache)
+            .PrefetchModsByGuidAsync(["com.a.one"]);
+        firstCache.Save();
+
+        var freshCache = runs.NewRunCache(useSaved: false);
+        var freshRun = CreateService(request => Ok(EchoGuids(runs.Record(request))), freshCache);
+        await freshRun.PrefetchModsByGuidAsync(["com.a.one"]);
+        await freshRun.GetModByGuidAsync("com.a.one", SptVersion);
+
+        Assert.Equal(2, runs.Queries.Count);
+    }
+
+    [Fact]
+    public async Task Name_searches_and_spt_version_checks_are_saved_between_runs()
+    {
+        using var runs = new SavedRuns();
+        HttpResponseMessage Respond(HttpRequestMessage request)
+        {
+            runs.Record(request);
+            return Ok("{\"success\":true,\"data\":[]}");
+        }
+
+        var firstCache = runs.NewRunCache();
+        var firstRun = CreateService(Respond, firstCache);
+        await firstRun.SearchModsAsync("Some Mod", SptVersion);
+        await firstRun.GetAllSptVersionsAsync();
+        firstCache.Save();
+
+        var secondRun = CreateService(Respond, runs.NewRunCache());
+        await secondRun.SearchModsAsync("Some Mod", SptVersion);
+        await secondRun.GetAllSptVersionsAsync();
+
+        Assert.Equal(2, runs.Queries.Count);
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
@@ -329,6 +524,8 @@ public sealed class ForgeApiServiceTests
 
     private sealed class PassThroughRateLimitService : IRateLimitService
     {
+        public Action<TimeSpan>? OnPaused { get; set; }
+
         public Task<HttpResponseMessage> ExecuteWithRetryAsync(
             Func<Task<HttpResponseMessage>> requestFunc,
             CancellationToken cancellationToken = default

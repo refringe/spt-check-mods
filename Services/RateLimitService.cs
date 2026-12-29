@@ -1,6 +1,7 @@
 using System.Net;
 using System.Threading.RateLimiting;
 using CheckMods.Configuration;
+using CheckMods.Models;
 using CheckMods.Services.Interfaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -32,6 +33,13 @@ public sealed class RateLimitService : IRateLimitService, IDisposable
     private readonly SemaphoreSlim _backoffSemaphore = new(1, 1);
     private DateTime _backoffUntil = DateTime.MinValue;
     private int _consecutiveBackoffs;
+    private long _rateLimitedUntilTicks;
+
+    private readonly ForgeRequestBudget _requestBudget;
+    private long _pauseAnnouncedUntilTicks;
+
+    /// <inheritdoc />
+    public Action<TimeSpan>? OnPaused { get; set; }
 
     public RateLimitService(IOptions<RateLimitOptions> options, ILogger<RateLimitService> logger)
     {
@@ -51,6 +59,14 @@ public sealed class RateLimitService : IRateLimitService, IDisposable
         );
 
         _concurrencyGate = new SemaphoreSlim(_options.MaxConcurrentRequests, _options.MaxConcurrentRequests);
+
+        _requestBudget = new ForgeRequestBudget(
+            _options.MaxRequestsPerMinute,
+            _options.MaxRequestsPerDay,
+            _options.RequestHistoryFilePath,
+            TimeProvider.System,
+            logger
+        );
     }
 
     /// <summary>
@@ -72,8 +88,12 @@ public sealed class RateLimitService : IRateLimitService, IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            ThrowIfRateLimited();
+
             // Wait out any global backoff triggered by a prior 429.
             await WaitForBackoffAsync(cancellationToken);
+
+            await WaitForRequestBudgetAsync(cancellationToken);
 
             HttpResponseMessage? response;
             Exception? transientError = null;
@@ -143,6 +163,19 @@ public sealed class RateLimitService : IRateLimitService, IDisposable
 
                 var retryAfter = GetRetryAfterDelay(response);
                 response.Dispose();
+
+                if (retryAfter is { } wait && wait > TimeSpan.FromSeconds(_options.MaxRateLimitWaitSeconds))
+                {
+                    var retryAt = DateTimeOffset.UtcNow + wait;
+                    Interlocked.Exchange(ref _rateLimitedUntilTicks, retryAt.UtcTicks);
+                    _logger.LogError(
+                        "Rate limited (429) with Retry-After {RetryAfter:0}s, longer than the {MaxWait}s limit; stopping",
+                        wait.TotalSeconds,
+                        _options.MaxRateLimitWaitSeconds
+                    );
+                    throw new ForgeRateLimitedException(retryAt);
+                }
+
                 _logger.LogWarning(
                     "Rate limited (429). Retry {RetryCount}/{MaxRetries}{RetryAfter}",
                     retryCount,
@@ -199,6 +232,61 @@ public sealed class RateLimitService : IRateLimitService, IDisposable
                 or HttpStatusCode.BadGateway // 502
                 or HttpStatusCode.ServiceUnavailable // 503
                 or HttpStatusCode.GatewayTimeout; // 504
+    }
+
+    /// <summary>
+    /// Waits until the request budget allows another request, then records it.
+    /// </summary>
+    private async Task WaitForRequestBudgetAsync(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var wait = _requestBudget.Reserve();
+            if (wait <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            AnnouncePause(wait);
+            await Task.Delay(wait, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Reports a pause once, however many requests are waiting on it.
+    /// </summary>
+    private void AnnouncePause(TimeSpan wait)
+    {
+        if (wait < TimeSpan.FromSeconds(_options.MinAnnouncedPauseSeconds))
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var announcedUntil = Interlocked.Read(ref _pauseAnnouncedUntilTicks);
+        if (
+            now.UtcTicks < announcedUntil
+            || Interlocked.CompareExchange(ref _pauseAnnouncedUntilTicks, (now + wait).UtcTicks, announcedUntil)
+                != announcedUntil
+        )
+        {
+            return;
+        }
+
+        _logger.LogInformation("Pausing {Seconds:0}s to stay within the Forge's request limit", wait.TotalSeconds);
+        OnPaused?.Invoke(wait);
+    }
+
+    /// <summary>
+    /// Throws when an earlier response imposed a rate limit wait that has not yet passed.
+    /// </summary>
+    private void ThrowIfRateLimited()
+    {
+        var rateLimitedUntil = new DateTimeOffset(Interlocked.Read(ref _rateLimitedUntilTicks), TimeSpan.Zero);
+        if (rateLimitedUntil > DateTimeOffset.UtcNow)
+        {
+            throw new ForgeRateLimitedException(rateLimitedUntil);
+        }
     }
 
     /// <summary>
