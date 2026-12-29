@@ -70,6 +70,15 @@ public interface IModCheckReporter
     /// <summary>Displays the SPT version-compatibility results for the checked mods.</summary>
     void VersionCompatibilityResults(List<Mod> mods, SemanticVersioning.Version sptVersion);
 
+    /// <summary>Asks whether Forge results saved by an earlier run should be used in place of fresh ones.</summary>
+    bool PromptUseSavedForgeResults(ForgeCacheSummary summary);
+
+    /// <summary>Tells the user requests are paused to stay within the Forge's request limit.</summary>
+    void RequestPause(TimeSpan wait);
+
+    /// <summary>Tells the user the Forge has rate limited them and when to try again.</summary>
+    void RateLimited(DateTimeOffset retryAt);
+
     /// <summary>Displays an unhandled exception.</summary>
     void Exception(Exception ex);
 

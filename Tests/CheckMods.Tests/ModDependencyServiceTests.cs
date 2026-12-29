@@ -7,7 +7,7 @@ namespace CheckMods.Tests;
 
 /// <summary>
 /// Tests for <see cref="ModDependencyService.AnalyzeDependenciesAsync"/>: tree building, missing-dependency and
-/// conflict tracking, installed-dependency detection, the circular-dependency guard, and per-mod fetch progress.
+/// conflict tracking, installed-dependency detection, the circular-dependency guard, and batched fetch progress.
 /// Dependencies are supplied through an in-memory <see cref="FakeForgeApiService"/>.
 /// </summary>
 public sealed class ModDependencyServiceTests
@@ -192,9 +192,9 @@ public sealed class ModDependencyServiceTests
     }
 
     [Fact]
-    public async Task Invokes_progress_once_per_unique_matched_mod()
+    public async Task Reports_progress_counting_each_unique_matched_mod_once()
     {
-        // Two mods sharing one ApiModId should trigger a single dependency fetch.
+        // Two mods sharing one ApiModId count as a single dependency lookup.
         var m1 = MatchedMod("com.a.one", "One", 100);
         var m2 = MatchedMod("com.a.two", "Two", 100);
         var calls = new List<(int Fetched, int Total)>();
@@ -203,7 +203,19 @@ public sealed class ModDependencyServiceTests
         await CreateService(api)
             .AnalyzeDependenciesAsync([m1, m2], [], SptVersion, (fetched, total) => calls.Add((fetched, total)));
 
-        Assert.Equal((1, 1), Assert.Single(calls));
+        Assert.Equal([(0, 1), (1, 1)], calls);
+    }
+
+    [Fact]
+    public async Task Fetches_installed_and_proposed_versions_of_every_mod_in_one_request()
+    {
+        var updatable = UpdatableMod("com.author.main", "Main", 100, "2.0.0");
+        var current = MatchedMod("com.author.other", "Other", 200);
+        var api = new FakeForgeApiService { OnGetModDependencies = _ => new List<ModDependency>() };
+
+        await CreateService(api).AnalyzeDependenciesAsync([updatable, current], [], SptVersion);
+
+        Assert.Equal(1, api.DependencyRequestCount);
     }
 
     [Fact]
@@ -352,7 +364,7 @@ public sealed class ModDependencyServiceTests
     }
 
     [Fact]
-    public async Task A_target_version_fetch_error_leaves_changes_unset_but_keeps_the_current_analysis()
+    public async Task An_unresolved_target_version_leaves_changes_unset_but_keeps_the_current_analysis()
     {
         var main = UpdatableMod("com.author.main", "Main", 100, "2.0.0");
         var api = new FakeForgeApiService
@@ -365,8 +377,8 @@ public sealed class ModDependencyServiceTests
                     {
                         Dep("com.author.dep", "Dependency", id: 500, slug: "dependency", version: "2.0.0"),
                     },
-                    // ...but the proposed-version fetch fails.
-                    ("100", "2.0.0") => new ApiError("boom"),
+                    // ...but the Forge does not resolve the proposed version.
+                    ("100", "2.0.0") => new NotFound(),
                     _ => new List<ModDependency>(),
                 },
         };

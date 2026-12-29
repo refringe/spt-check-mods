@@ -41,6 +41,36 @@ public class RateLimitOptions
     public int MaxDelayMs { get; set; } = 60000;
 
     /// <summary>
+    /// Requests allowed in any 60 second span, counted across runs.
+    /// </summary>
+    public int MaxRequestsPerMinute { get; set; } = 80;
+
+    /// <summary>
+    /// Requests allowed in any 24 hour span, counted across runs.
+    /// </summary>
+    public int MaxRequestsPerDay { get; set; } = 2000;
+
+    /// <summary>
+    /// File the request times are kept in between runs, or null to count only the current run.
+    /// </summary>
+    public string? RequestHistoryFilePath { get; set; } =
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "SptCheckMods",
+            "forge-requests.log"
+        );
+
+    /// <summary>
+    /// Shortest pause, in seconds, that is announced to the user.
+    /// </summary>
+    public int MinAnnouncedPauseSeconds { get; set; } = 5;
+
+    /// <summary>
+    /// Longest rate limit wait, in seconds, that is sat out before the run stops and reports it.
+    /// </summary>
+    public int MaxRateLimitWaitSeconds { get; set; } = 60;
+
+    /// <summary>
     /// Per-request timeout in seconds.
     /// </summary>
     public int RequestTimeoutSeconds { get; set; } = 30;

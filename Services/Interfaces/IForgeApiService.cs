@@ -87,6 +87,13 @@ public interface IForgeApiService
     );
 
     /// <summary>
+    /// Looks up many GUIDs in as few API calls as possible and stores each result for later single GUID lookups.
+    /// </summary>
+    /// <param name="modGuids">The GUIDs to look up.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    Task PrefetchModsByGuidAsync(IEnumerable<string> modGuids, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Retrieves a mod by its GUID from the Forge API.
     /// </summary>
     /// <param name="modGuid">The GUID of the mod (e.g., "com.author.modname").</param>
@@ -124,18 +131,13 @@ public interface IForgeApiService
     );
 
     /// <summary>
-    /// Retrieves dependency information for multiple mods in a single API call.
+    /// Retrieves dependency information for multiple mods, batching them into as few API calls as possible.
     /// </summary>
     /// <param name="modVersions">Collection of identifier (mod ID or GUID) and version pairs.</param>
     /// <param name="sptVersion">The SPT version to resolve dependency versions against.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
-    /// <returns>
-    /// One of:
-    /// - List&lt;ModDependency&gt;: Flattened dependency tree with recursive structure
-    /// - NotFound: No mods were provided, or none resolved to a published mod version
-    /// - ApiError: An error occurred during the API call
-    /// </returns>
-    Task<OneOf<List<ModDependency>, NotFound, ApiError>> GetModDependenciesAsync(
+    /// <returns>Dependencies keyed by "identifier:version", omitting pairs the Forge did not resolve, or an error.</returns>
+    Task<OneOf<IReadOnlyDictionary<string, List<ModDependency>>, ApiError>> GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
         SemanticVersioning.Version sptVersion,
         CancellationToken cancellationToken = default

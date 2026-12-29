@@ -34,6 +34,12 @@ public record ModSearchResult(
     {
         get { return SourceCodeLinks?.FirstOrDefault()?.Url; }
     }
+
+    /// <summary>
+    /// The GUID the mod is published under on the Forge.
+    /// </summary>
+    [JsonPropertyName("guid")]
+    public string? Guid { get; init; }
 }
 
 /// <summary>

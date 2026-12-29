@@ -43,6 +43,16 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IIgnoredUpdateStore, IgnoredUpdateStore>();
         services.AddSingleton<IModCheckReporter, SpectreModCheckReporter>();
         services.AddSingleton<IRateLimitService, RateLimitService>();
+        services.AddSingleton<IForgeResponseCache>(serviceProvider =>
+        {
+            var forgeApiOptions = serviceProvider.GetRequiredService<IOptions<ForgeApiOptions>>().Value;
+            return new ForgeResponseCache(
+                forgeApiOptions.CacheFilePath,
+                TimeSpan.FromMinutes(forgeApiOptions.CacheLifetimeMinutes),
+                TimeProvider.System,
+                serviceProvider.GetRequiredService<ILogger<ForgeResponseCache>>()
+            );
+        });
 
         services.AddTransient<IApplicationService, ApplicationService>();
         services.AddTransient<IIgnoredUpdateWorkflow, IgnoredUpdateWorkflow>();
