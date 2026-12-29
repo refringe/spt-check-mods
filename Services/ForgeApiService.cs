@@ -31,6 +31,16 @@ public sealed partial class ForgeApiService(
     /// </summary>
     private const int MaxModsPerUpdateRequest = 50;
 
+    /// <summary>
+    /// Maximum number of GUIDs sent in a single GUID lookup request.
+    /// </summary>
+    private const int MaxGuidsPerLookupRequest = 50;
+
+    /// <summary>
+    /// Maximum number of mods sent in a single dependencies request.
+    /// </summary>
+    private const int MaxModsPerDependenciesRequest = 50;
+
     private static readonly JsonSerializerOptions _jsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     /// <summary>
@@ -50,6 +60,19 @@ public sealed partial class ForgeApiService(
         {
             get { return (int)StatusCode is >= 200 and < 300; }
         }
+    }
+
+    /// <summary>
+    /// A cached GUID lookup: the mod published under the GUID, or null when the Forge has none.
+    /// </summary>
+    private sealed record CachedGuidLookup(ModSearchResult? Mod);
+
+    /// <summary>
+    /// Builds the cache key for a GUID lookup.
+    /// </summary>
+    private static string GuidCacheKey(string modGuid)
+    {
+        return $"guid:{modGuid.ToLowerInvariant()}";
     }
 
     /// <summary>
@@ -331,6 +354,12 @@ public sealed partial class ForgeApiService(
             return new NotFound();
         }
 
+        if (cache.TryGetValue(GuidCacheKey(modGuid), out CachedGuidLookup? prefetched) && prefetched is not null)
+        {
+            logger.LogDebug("Prefetched GUID lookup used: {ModGuid}", modGuid);
+            return prefetched.Mod is null ? new NotFound() : ClassifyGuidMatch(prefetched.Mod, sptVersion);
+        }
+
         try
         {
             // filter[guid] is case-insensitive, so the GUID is sent verbatim.
@@ -351,25 +380,7 @@ public sealed partial class ForgeApiService(
                 return new NotFound();
             }
 
-            var result = apiResponse.Data[0];
-
-            // Check if any version is compatible with the requested SPT version
-            if (result.Versions is not { Count: > 0 })
-            {
-                return result;
-            }
-
-            var hasCompatibleVersion = result.Versions.Any(v =>
-                SemVer.SatisfiesRange(v.SptVersionConstraint, sptVersion)
-            );
-
-            // No published version targets the requested SPT version; return the matched mod as incompatible.
-            if (!hasCompatibleVersion)
-            {
-                return new NoCompatibleVersion(result);
-            }
-
-            return result;
+            return ClassifyGuidMatch(apiResponse.Data[0], sptVersion);
         }
         catch (HttpRequestException ex)
         {
@@ -378,6 +389,102 @@ public sealed partial class ForgeApiService(
         catch (JsonException ex)
         {
             return new ApiError("Failed to parse API response", Exception: ex);
+        }
+    }
+
+    /// <summary>
+    /// Returns a GUID-matched mod, or marks it as having no version compatible with the SPT version.
+    /// </summary>
+    private static OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError> ClassifyGuidMatch(
+        ModSearchResult result,
+        SemanticVersioning.Version sptVersion
+    )
+    {
+        if (result.Versions is not { Count: > 0 })
+        {
+            return result;
+        }
+
+        var hasCompatibleVersion = result.Versions.Any(v => SemVer.SatisfiesRange(v.SptVersionConstraint, sptVersion));
+
+        return hasCompatibleVersion ? result : new NoCompatibleVersion(result);
+    }
+
+    /// <summary>
+    /// Looks up many GUIDs in as few API calls as possible and stores each result for later single GUID lookups.
+    /// </summary>
+    /// <param name="modGuids">The GUIDs to look up.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    public async Task PrefetchModsByGuidAsync(
+        IEnumerable<string> modGuids,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var pendingGuids = modGuids
+            .Where(guid => !string.IsNullOrWhiteSpace(guid) && !guid.Contains(','))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(guid => !cache.TryGetValue(GuidCacheKey(guid), out _))
+            .ToList();
+
+        if (pendingGuids.Count == 0)
+        {
+            return;
+        }
+
+        logger.LogDebug("Prefetching {GuidCount} mod GUIDs", pendingGuids.Count);
+
+        await Task.WhenAll(
+            pendingGuids
+                .Chunk(MaxGuidsPerLookupRequest)
+                .Select(chunk => PrefetchGuidChunkAsync(chunk, cancellationToken))
+        );
+    }
+
+    /// <summary>
+    /// Looks up a single chunk of GUIDs and caches a result for each, leaving the cache untouched on failure.
+    /// </summary>
+    private async Task PrefetchGuidChunkAsync(IReadOnlyList<string> chunk, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var guidsParam = string.Join(",", chunk.Select(Uri.EscapeDataString));
+            var url =
+                $"{_options.BaseUrl}mods?filter[guid]={guidsParam}&include=versions,source_code_links&per_page={MaxGuidsPerLookupRequest}";
+
+            var response = await GetJsonAsync(url, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogDebug("GUID prefetch failed: {StatusCode}", response.StatusCode);
+                return;
+            }
+
+            var apiResponse = JsonSerializer.Deserialize<ModSearchApiResponse>(response.Body, _jsonOptions);
+            if (apiResponse is not { Success: true, Data: not null })
+            {
+                return;
+            }
+
+            var modsByGuid = apiResponse
+                .Data.Where(mod => !string.IsNullOrWhiteSpace(mod.Guid))
+                .GroupBy(mod => mod.Guid!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+            foreach (var guid in chunk)
+            {
+                cache.Set(
+                    GuidCacheKey(guid),
+                    new CachedGuidLookup(modsByGuid.GetValueOrDefault(guid)),
+                    _cacheEntryOptions
+                );
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            logger.LogDebug(ex, "Network error during GUID prefetch");
+        }
+        catch (JsonException ex)
+        {
+            logger.LogDebug(ex, "Failed to parse GUID prefetch response");
         }
     }
 
@@ -550,30 +657,68 @@ public sealed partial class ForgeApiService(
     }
 
     /// <summary>
-    /// Retrieves dependency information for multiple mods in a single API call.
+    /// Retrieves dependency information for multiple mods, batching them into as few API calls as possible.
     /// </summary>
     /// <param name="modVersions">Collection of identifier (mod ID or GUID) and version pairs.</param>
     /// <param name="sptVersion">The SPT version to resolve dependency versions against.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
-    /// <returns>Flattened dependency tree with recursive structure or an error.</returns>
-    public async Task<OneOf<List<ModDependency>, NotFound, ApiError>> GetModDependenciesAsync(
+    /// <returns>Dependencies keyed by "identifier:version", omitting pairs the Forge did not resolve, or an error.</returns>
+    public async Task<OneOf<IReadOnlyDictionary<string, List<ModDependency>>, ApiError>> GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
         SemanticVersioning.Version sptVersion,
         CancellationToken cancellationToken = default
     )
     {
-        var modList = modVersions.ToList();
+        var dependenciesByPair = new Dictionary<string, List<ModDependency>>(StringComparer.OrdinalIgnoreCase);
+
+        var modList = modVersions.Distinct().ToList();
         if (modList.Count == 0)
         {
-            return new NotFound();
+            return dependenciesByPair;
         }
 
+        var chunkResults = await Task.WhenAll(
+            modList
+                .Chunk(MaxModsPerDependenciesRequest)
+                .Select(chunk => GetModDependenciesChunkAsync(chunk, sptVersion, cancellationToken))
+        );
+
+        foreach (var chunkResult in chunkResults)
+        {
+            // A single chunk error fails the whole call.
+            if (chunkResult.TryPickT1(out var error, out var chunkData))
+            {
+                logger.LogDebug(
+                    "A mod-dependencies chunk failed ({Error}); failing the batch dependencies request",
+                    error.Message
+                );
+                return error;
+            }
+
+            foreach (var (pair, dependencies) in chunkData)
+            {
+                dependenciesByPair[pair] = dependencies;
+            }
+        }
+
+        return dependenciesByPair;
+    }
+
+    /// <summary>
+    /// Retrieves dependency information for a single chunk of mods.
+    /// </summary>
+    private async Task<OneOf<Dictionary<string, List<ModDependency>>, ApiError>> GetModDependenciesChunkAsync(
+        IReadOnlyList<(string Identifier, string Version)> chunk,
+        SemanticVersioning.Version sptVersion,
+        CancellationToken cancellationToken
+    )
+    {
         try
         {
             // Build mods query parameter as comma-separated "identifier:version" pairs
             var modsParam = string.Join(
                 ",",
-                modList.Select(m => $"{Uri.EscapeDataString(m.Identifier)}:{Uri.EscapeDataString(m.Version)}")
+                chunk.Select(m => $"{Uri.EscapeDataString(m.Identifier)}:{Uri.EscapeDataString(m.Version)}")
             );
 
             var url = $"{_options.BaseUrl}mods/dependencies?mods={modsParam}&spt_version={sptVersion}";
@@ -587,12 +732,12 @@ public sealed partial class ForgeApiService(
 
             var apiResponse = JsonSerializer.Deserialize<ModDependenciesApiResponse>(response.Body, _jsonOptions);
 
-            if (apiResponse?.Success != true || apiResponse.Data is null || apiResponse.Data.Count == 0)
+            if (apiResponse?.Success != true || apiResponse.Data is null)
             {
-                return new NotFound();
+                return new Dictionary<string, List<ModDependency>>();
             }
 
-            return apiResponse.Data.Values.SelectMany(dependencies => dependencies).ToList();
+            return apiResponse.Data;
         }
         catch (HttpRequestException ex)
         {

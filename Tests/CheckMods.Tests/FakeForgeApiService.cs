@@ -22,17 +22,34 @@ internal sealed class FakeForgeApiService : IForgeApiService
     /// <summary>Handler for by-ID lookups. Required by tests that call it.</summary>
     public Func<int, OneOf<ModSearchResult, NotFound, InvalidInput, ApiError>>? OnGetModById { get; set; }
 
-    /// <summary>Handler for the dependencies endpoint, keyed by the first requested identifier (the mod ID).</summary>
+    /// <summary>Handler for the dependencies endpoint, called once per requested identifier (the mod ID).</summary>
     public Func<string, OneOf<List<ModDependency>, NotFound, ApiError>>? OnGetModDependencies { get; set; }
 
     /// <summary>
-    /// Version-aware handler for the dependencies endpoint, keyed by the first requested (identifier, version) pair.
+    /// Number of dependency requests made, each of which may carry many mods.
+    /// </summary>
+    public int DependencyRequestCount { get; private set; }
+
+    /// <summary>
+    /// Version-aware handler for the dependencies endpoint, called once per requested (identifier, version) pair.
     /// Takes precedence over <see cref="OnGetModDependencies"/> when set.
     /// </summary>
     public Func<
         (string Identifier, string Version),
         OneOf<List<ModDependency>, NotFound, ApiError>
     >? OnGetModDependenciesVersioned { get; set; }
+
+    /// <summary>
+    /// The GUIDs passed to each prefetch call, in call order.
+    /// </summary>
+    public List<List<string>> PrefetchedGuids { get; } = [];
+
+    public Task PrefetchModsByGuidAsync(IEnumerable<string> modGuids, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        PrefetchedGuids.Add(modGuids.ToList());
+        return Task.CompletedTask;
+    }
 
     public Task<OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError>> GetModByGuidAsync(
         string modGuid,
@@ -111,26 +128,42 @@ internal sealed class FakeForgeApiService : IForgeApiService
         return Task.FromResult(OnGetModUpdates());
     }
 
-    public Task<OneOf<List<ModDependency>, NotFound, ApiError>> GetModDependenciesAsync(
+    public Task<OneOf<IReadOnlyDictionary<string, List<ModDependency>>, ApiError>> GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
         SemanticVersioning.Version sptVersion,
         CancellationToken cancellationToken = default
     )
     {
-        var first = modVersions.FirstOrDefault();
-        var identifier = first.Identifier ?? string.Empty;
-        var version = first.Version ?? string.Empty;
+        DependencyRequestCount++;
 
-        if (OnGetModDependenciesVersioned is not null)
+        var dependenciesByPair = new Dictionary<string, List<ModDependency>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (identifier, version) in modVersions)
         {
-            return Task.FromResult(OnGetModDependenciesVersioned((identifier, version)));
+            OneOf<List<ModDependency>, NotFound, ApiError> result;
+            if (OnGetModDependenciesVersioned is not null)
+            {
+                result = OnGetModDependenciesVersioned((identifier, version));
+            }
+            else if (OnGetModDependencies is not null)
+            {
+                result = OnGetModDependencies(identifier);
+            }
+            else
+            {
+                throw new NotSupportedException();
+            }
+
+            if (result.TryPickT2(out var error, out _))
+            {
+                return Task.FromResult<OneOf<IReadOnlyDictionary<string, List<ModDependency>>, ApiError>>(error);
+            }
+
+            if (result.TryPickT0(out var dependencies, out _))
+            {
+                dependenciesByPair[$"{identifier}:{version}"] = dependencies;
+            }
         }
 
-        if (OnGetModDependencies is null)
-        {
-            throw new NotSupportedException();
-        }
-
-        return Task.FromResult(OnGetModDependencies(identifier));
+        return Task.FromResult<OneOf<IReadOnlyDictionary<string, List<ModDependency>>, ApiError>>(dependenciesByPair);
     }
 }

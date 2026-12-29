@@ -203,6 +203,11 @@ public sealed class ModMatchingService(IForgeApiService forgeApiService, ILogger
         var failureCount = 0;
         Exception? firstFailure = null;
 
+        await forgeApiService.PrefetchModsByGuidAsync(
+            modList.SelectMany(mod => mod.AlternateGuids.Prepend(mod.Guid)),
+            cancellationToken
+        );
+
         var tasks = modList.Select(async mod =>
         {
             try

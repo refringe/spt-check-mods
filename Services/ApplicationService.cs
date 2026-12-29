@@ -371,6 +371,11 @@ public sealed class ApplicationService(
 
         reporter.Success($"Loaded {serverMods.Count} server mods and {clientMods.Count} client mods.");
 
+        await forgeApiService.PrefetchModsByGuidAsync(
+            serverMods.Concat(clientMods).SelectMany(mod => mod.AlternateGuids.Prepend(mod.Guid)),
+            cancellationToken
+        );
+
         // Fetch API info for mods with warnings.
         var modsWithWarnings = serverMods.Concat(clientMods).Where(m => m.HasWarnings).ToList();
         if (modsWithWarnings.Count > 0)

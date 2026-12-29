@@ -12,6 +12,14 @@ public sealed class ModDependencyService(IForgeApiService forgeApiService, ILogg
     : IModDependencyService
 {
     /// <summary>
+    /// Builds the key the Forge uses for one identifier and version pair in a dependencies response.
+    /// </summary>
+    private static string DependencyPairKey(string identifier, string version)
+    {
+        return $"{identifier}:{version}";
+    }
+
+    /// <summary>
     /// Analyzes dependencies for a collection of mods.
     /// </summary>
     /// <param name="mods">The mods to analyze dependencies for.</param>
@@ -58,7 +66,6 @@ public sealed class ModDependencyService(IForgeApiService forgeApiService, ILogg
         var missingDeps = new Dictionary<string, MissingDependency>(StringComparer.OrdinalIgnoreCase);
         List<DependencyConflict> conflicts = [];
 
-        // Fetch dependencies for each matched mod individually
         var modDependencyCache = new Dictionary<int, List<ModDependency>>();
 
         // Get unique mod IDs to fetch
@@ -68,7 +75,7 @@ public sealed class ModDependencyService(IForgeApiService forgeApiService, ILogg
             .Distinct()
             .ToList();
 
-        // Mods with an available update get a second dependency fetch at the proposed version. Dedupe by API mod ID
+        // Mods with an available update also have the proposed version's dependencies fetched. Dedupe by API mod ID
         // (paired server/client components share an ID).
         var updatableGroups = modList
             .Where(m =>
@@ -80,39 +87,41 @@ public sealed class ModDependencyService(IForgeApiService forgeApiService, ILogg
             .GroupBy(m => m.ApiModId!.Value)
             .ToList();
 
+        // Installed versions and proposed update versions are requested together.
+        var installedPairs = matchedMods
+            .GroupBy(m => m.ApiModId!.Value)
+            .Select(g => (Identifier: g.Key.ToString(), Version: g.First().LocalVersion))
+            .ToList();
+        var targetPairs = updatableGroups
+            .Select(g => (Identifier: g.Key.ToString(), Version: g.First().LatestVersion!))
+            .ToList();
+
         var totalToFetch = uniqueModIds.Count + updatableGroups.Count;
-        var fetchedCount = 0;
+        progressCallback?.Invoke(0, totalToFetch);
 
-        foreach (var mod in matchedMods)
+        var dependenciesResult = await forgeApiService.GetModDependenciesAsync(
+            installedPairs.Concat(targetPairs),
+            sptVersion,
+            cancellationToken
+        );
+
+        // An API error leaves every mod without dependency data.
+        var dependenciesByPair = dependenciesResult.Match(
+            dependencies => dependencies,
+            _ => new Dictionary<string, List<ModDependency>>()
+        );
+
+        progressCallback?.Invoke(totalToFetch, totalToFetch);
+
+        foreach (var (identifier, version) in installedPairs)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var modId = mod.ApiModId!.Value;
-            if (modDependencyCache.ContainsKey(modId))
-            {
-                continue;
-            }
-
-            var depsResult = await forgeApiService.GetModDependenciesAsync(
-                [(modId.ToString(), mod.LocalVersion)],
-                sptVersion,
-                cancellationToken
+            modDependencyCache[int.Parse(identifier)] = dependenciesByPair.GetValueOrDefault(
+                DependencyPairKey(identifier, version),
+                []
             );
-
-            // Extract dependencies or use empty list on error/not found
-            var deps = depsResult.Match(
-                dependencies => dependencies,
-                _ => [], // NotFound
-                _ => [] // ApiError
-            );
-
-            modDependencyCache[modId] = deps;
-            fetchedCount++;
-            progressCallback?.Invoke(fetchedCount, totalToFetch);
         }
 
-        // Second pass: for each updatable mod, fetch dependencies at the proposed version and diff them against the
-        // installed version's dependencies (already cached above).
+        // For each updatable mod, diff the proposed version's dependencies against the installed version's.
         foreach (var group in updatableGroups)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -120,22 +129,8 @@ public sealed class ModDependencyService(IForgeApiService forgeApiService, ILogg
             var modId = group.Key;
             var targetVersion = group.First().LatestVersion!;
 
-            var targetResult = await forgeApiService.GetModDependenciesAsync(
-                [(modId.ToString(), targetVersion)],
-                sptVersion,
-                cancellationToken
-            );
-
-            fetchedCount++;
-            progressCallback?.Invoke(fetchedCount, totalToFetch);
-
-            // Skip the diff on a not-found/error response; an empty success list is a valid "no dependencies".
-            var targetDeps = targetResult.Match(
-                dependencies => (List<ModDependency>?)dependencies,
-                _ => null,
-                _ => null
-            );
-            if (targetDeps is null)
+            // Skip the diff when the proposed version was not resolved; an empty list is a valid "no dependencies".
+            if (!dependenciesByPair.TryGetValue(DependencyPairKey(modId.ToString(), targetVersion), out var targetDeps))
             {
                 continue;
             }

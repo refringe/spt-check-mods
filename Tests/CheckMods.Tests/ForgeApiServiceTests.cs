@@ -162,7 +162,7 @@ public sealed class ForgeApiServiceTests
 
         var result = await service.GetModDependenciesAsync([("5", "1.0.0")], SptVersion);
 
-        var dependency = Assert.Single(result.AsT0);
+        var dependency = Assert.Single(result.AsT0["5:1.0.0"]);
         Assert.Equal("com.author.dep", dependency.Guid);
         Assert.Equal("2.1.0", dependency.LatestCompatibleVersion?.Version);
     }
@@ -174,17 +174,146 @@ public sealed class ForgeApiServiceTests
 
         var result = await service.GetModDependenciesAsync([("5", "1.0.0")], SptVersion);
 
-        Assert.Empty(result.AsT0);
+        Assert.Empty(result.AsT0["5:1.0.0"]);
     }
 
     [Fact]
-    public async Task Dependencies_are_not_found_when_the_queried_pair_is_omitted()
+    public async Task Dependencies_omit_a_queried_pair_the_forge_did_not_resolve()
     {
-        var service = CreateService(_ => Ok("{\"success\":true,\"data\":{}}"));
+        var service = CreateService(_ => Ok("{\"success\":true,\"data\":{\"5:1.0.0\":[]}}"));
 
-        var result = await service.GetModDependenciesAsync([("5", "9.9.9")], SptVersion);
+        var result = await service.GetModDependenciesAsync([("5", "1.0.0"), ("5", "9.9.9")], SptVersion);
 
-        Assert.True(result.IsT1); // NotFound
+        Assert.True(result.AsT0.ContainsKey("5:1.0.0"));
+        Assert.False(result.AsT0.ContainsKey("5:9.9.9"));
+    }
+
+    [Fact]
+    public async Task Dependencies_for_many_mods_are_requested_fifty_at_a_time()
+    {
+        List<int> modsPerRequest = [];
+        var service = CreateService(request =>
+        {
+            var query = Uri.UnescapeDataString(request.RequestUri!.Query);
+            var pairs = query.Split("mods=")[1].Split('&')[0].Split(',');
+            lock (modsPerRequest)
+            {
+                modsPerRequest.Add(pairs.Length);
+            }
+
+            var entries = string.Join(",", pairs.Select(pair => $"\"{pair}\":[]"));
+            return Ok($"{{\"success\":true,\"data\":{{{entries}}}}}");
+        });
+
+        var mods = Enumerable.Range(1, 120).Select(id => (id.ToString(), "1.0.0"));
+        var result = await service.GetModDependenciesAsync(mods, SptVersion);
+
+        Assert.Equal([20, 50, 50], modsPerRequest.Order());
+        Assert.Equal(120, result.AsT0.Count);
+    }
+
+    [Fact]
+    public async Task Dependencies_fail_as_a_whole_when_one_request_fails()
+    {
+        var service = CreateService(request =>
+            Uri.UnescapeDataString(request.RequestUri!.Query).Contains("mods=1:")
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)
+                : Ok("{\"success\":true,\"data\":{}}")
+        );
+
+        var mods = Enumerable.Range(1, 60).Select(id => (id.ToString(), "1.0.0"));
+        var result = await service.GetModDependenciesAsync(mods, SptVersion);
+
+        Assert.True(result.IsT1);
+    }
+
+    private static string GuidModJson(int id, string guid, string sptConstraint = "~3.0.0")
+    {
+        return $"{{\"id\":{id},\"guid\":\"{guid}\",\"name\":\"Mod {id}\",\"slug\":\"mod-{id}\",\"downloads\":0,"
+            + $"\"versions\":[{{\"id\":1,\"version\":\"1.0.0\",\"spt_version_constraint\":\"{sptConstraint}\"}}]}}";
+    }
+
+    private static string GuidModsJson(params string[] mods)
+    {
+        return $"{{\"success\":true,\"data\":[{string.Join(",", mods)}]}}";
+    }
+
+    [Fact]
+    public async Task Prefetched_guids_are_answered_without_further_requests()
+    {
+        var requests = 0;
+        var service = CreateService(_ =>
+        {
+            Interlocked.Increment(ref requests);
+            return Ok(GuidModsJson(GuidModJson(1, "com.a.one"), GuidModJson(2, "com.a.two", "~9.0.0")));
+        });
+
+        await service.PrefetchModsByGuidAsync(["com.a.one", "COM.A.TWO", "com.a.missing"]);
+        var found = await service.GetModByGuidAsync("COM.A.ONE", SptVersion);
+        var incompatible = await service.GetModByGuidAsync("com.a.two", SptVersion);
+        var missing = await service.GetModByGuidAsync("com.a.missing", SptVersion);
+
+        Assert.Equal(1, requests);
+        Assert.Equal(1, found.AsT0.Id);
+        Assert.Equal(2, incompatible.AsT2.Mod.Id);
+        Assert.True(missing.IsT1);
+    }
+
+    [Fact]
+    public async Task Guids_are_prefetched_fifty_at_a_time_in_one_filter()
+    {
+        List<int> guidsPerRequest = [];
+        var service = CreateService(request =>
+        {
+            var query = Uri.UnescapeDataString(request.RequestUri!.Query);
+            lock (guidsPerRequest)
+            {
+                guidsPerRequest.Add(query.Split("filter[guid]=")[1].Split('&')[0].Split(',').Length);
+            }
+
+            Assert.Contains("per_page=50", query);
+            return Ok(GuidModsJson());
+        });
+
+        await service.PrefetchModsByGuidAsync(Enumerable.Range(1, 120).Select(i => $"com.a.mod{i}"));
+
+        Assert.Equal([20, 50, 50], guidsPerRequest.Order());
+    }
+
+    [Fact]
+    public async Task Prefetch_skips_guids_it_already_holds_and_duplicates()
+    {
+        var requests = 0;
+        var service = CreateService(_ =>
+        {
+            Interlocked.Increment(ref requests);
+            return Ok(GuidModsJson(GuidModJson(1, "com.a.one")));
+        });
+
+        await service.PrefetchModsByGuidAsync(["com.a.one", "Com.A.One"]);
+        await service.PrefetchModsByGuidAsync(["com.a.one"]);
+
+        Assert.Equal(1, requests);
+    }
+
+    [Fact]
+    public async Task A_failed_prefetch_falls_back_to_a_single_guid_lookup()
+    {
+        List<string> queries = [];
+        var service = CreateService(request =>
+        {
+            var query = Uri.UnescapeDataString(request.RequestUri!.Query);
+            queries.Add(query);
+            return query.Contains(',') && query.Contains("com.a.two")
+                ? ServerError()
+                : Ok(GuidModsJson(GuidModJson(1, "com.a.one")));
+        });
+
+        await service.PrefetchModsByGuidAsync(["com.a.one", "com.a.two"]);
+        var found = await service.GetModByGuidAsync("com.a.one", SptVersion);
+
+        Assert.Equal(2, queries.Count);
+        Assert.Equal(1, found.AsT0.Id);
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

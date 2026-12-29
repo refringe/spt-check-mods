@@ -161,6 +161,19 @@ public sealed class ModMatchingServiceTests
     }
 
     [Fact]
+    public async Task Prefetches_every_guid_and_alternate_guid_before_matching()
+    {
+        var api = new FakeForgeApiService { OnGetModByGuid = _ => Match(1, "Mod", "mod") };
+        var first = ClientMod("com.a.first");
+        first.AlternateGuids.Add("com.a.first.alt");
+        var second = ClientMod("com.a.second");
+
+        await CreateService(api).MatchModsAsync([first, second], SptVersion);
+
+        Assert.Equal(["com.a.first", "com.a.first.alt", "com.a.second"], Assert.Single(api.PrefetchedGuids));
+    }
+
+    [Fact]
     public async Task Isolates_a_single_failure_and_matches_the_rest()
     {
         var api = new FakeForgeApiService
